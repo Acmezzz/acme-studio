@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRD AUDIO · 音效生成器</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238ef0ac'/%3E%3Cpath d='m6 16 4 0 3-6 4 12 4-8 2 2h3' fill='none' stroke='%23101714' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #101714; --panel: #17201b; --field: #111a15; --line: #2e4035;
+  --text: #eef5ef; --muted: #a4b6aa; --mint: #8ef0ac; --danger: #ffb5a7;
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; }
+header { border-bottom: 1px solid var(--line); }
+.top {
+  min-height: 72px; max-width: 1120px; padding: 0 28px; margin: auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.brand, .local, .samples, .duration, .actions, .empty, .player, .primary, .download {
+  display: flex; align-items: center; gap: 10px;
+}
+.brand { font-size: 16px; letter-spacing: .13em; font-weight: 750; }
+.logo {
+  width: 34px; height: 34px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--mint); color: var(--bg);
+}
+.icon { width: 19px; height: 19px; flex: none; }
+.logo .icon { width: 23px; height: 23px; }
+.local { color: var(--muted); font-size: 13px; }
+.local::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mint); }
+main { width: min(800px, calc(100% - 48px)); margin: 66px auto 48px; }
+h1 { margin: 0; font-size: clamp(32px, 5vw, 48px); line-height: 1.18; letter-spacing: -.045em; }
+.lead { margin: 15px 0 30px; color: var(--muted); line-height: 1.65; }
+.panel { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+label, h2 { font-size: 15px; font-weight: 650; }
+textarea, input, button, a { font: inherit; }
+textarea, input {
+  background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 7px;
+}
+textarea {
+  display: block; width: 100%; min-height: 110px; resize: vertical; padding: 14px;
+  margin: 11px 0 15px; line-height: 1.5;
+  font-family: ui-monospace, Consolas, "Microsoft YaHei", monospace;
+}
+textarea::placeholder { color: var(--muted); opacity: 1; }
+.samples { flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.chip, .download {
+  padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; color: var(--text);
+  background: transparent; font-size: 13px; text-decoration: none;
+}
+button, a { cursor: pointer; }
+.chip:hover, .download:hover { border-color: var(--mint); color: var(--mint); }
+.actions { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 19px; justify-content: space-between; }
+.duration { color: var(--muted); }
+.duration label { color: var(--text); margin-right: 4px; }
+.duration input { width: 80px; padding: 8px 9px; font-variant-numeric: tabular-nums; }
+.primary {
+  min-height: 45px; justify-content: center; padding: 0 19px; border: 0; border-radius: 7px;
+  background: var(--mint); color: #101d15; font-weight: 750;
+}
+.primary:hover:not(:disabled) { background: #a3f5bb; }
+button:disabled { cursor: wait; opacity: .64; }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+.result { margin-top: 16px; }
+h2 { margin: 0 0 14px; }
+.empty { color: var(--muted); line-height: 1.5; min-height: 42px; }
+.sound {
+  width: 38px; height: 38px; display: grid; place-items: center; flex: none;
+  border: 1px solid var(--line); border-radius: 50%;
+}
+.error { color: var(--danger); }
+.player { margin-top: 12px; gap: 12px; }
+audio { flex: 1; width: 100%; min-width: 0; height: 42px; }
+.download { flex: none; min-height: 42px; }
+footer { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; color: var(--muted); font-size: 12px; }
+[hidden] { display: none !important; }
+@media (max-width: 520px) {
+  .top { padding: 0 16px; min-height: 62px; }
+  main { width: calc(100% - 32px); margin-top: 40px; }
+  .panel { padding: 17px; }
+  .lead { margin-bottom: 24px; }
+  .actions, .player { flex-wrap: wrap; }
+  audio { flex-basis: 100%; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wave" viewBox="0 0 24 24"><path d="M2 12h4l2.5-5L12 18l3.5-9 2 3H22"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></symbol>
+</svg>
+<header>
+  <div class="top">
+    <div class="brand"><span class="logo"><svg class="icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#wave"/></svg></span>BIRD AUDIO</div>
+    <span class="local">本地运行</span>
+  </div>
+</header>
+<main>
+  <h1>音效生成器</h1>
+  <p class="lead">描述你想听到的声音，生成可直接用于游戏的 WAV 音效。</p>
+  <form class="panel" id="generator">
+    <label for="prompt">声音描述</label>
+    <textarea id="prompt" required maxlength="500" lang="en" placeholder="A wooden door creaks open, no music."></textarea>
+    <div class="samples">
+      <span>试试这些</span>
+      <button type="button" class="chip" data-prompt="An old wooden door slowly creaks open with a soft latch click. Close up, no music." data-seconds="2.0">木门开启</button>
+      <button type="button" class="chip" data-prompt="Three soft, distinct footsteps on dry grass, close up, isolated, no music." data-seconds="3.0">草地脚步</button>
+      <button type="button" class="chip" data-prompt="A quick bright two-note magical item pickup chime for a video game, with a short sparkle tail." data-seconds="1.0">拾取道具</button>
+    </div>
+    <div class="actions">
+      <div class="duration">
+        <label for="duration">时长</label>
+        <input id="duration" type="number" value="2.0" min="0.5" max="30" step="0.1" required aria-describedby="unit">
+        <span id="unit">秒</span>
+      </div>
+      <button type="submit" class="primary" id="generate">
+        <svg class="icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#wave"/></svg>
+        <span id="button-text">生成音效</span>
+      </button>
+    </div>
+  </form>
+  <section class="panel result" aria-labelledby="result-title">
+    <h2 id="result-title">生成结果</h2>
+    <div class="empty">
+      <span class="sound"><svg class="icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#speaker"/></svg></span>
+      <span id="status" role="status">生成后可在这里试听和下载。</span>
+    </div>
+    <div class="player" id="player" hidden>
+      <audio id="audio" controls preload="metadata" aria-label="试听音效"></audio>
+      <a class="download" id="download" download>
+        <svg class="icon" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#arrow"/></svg>下载 WAV
+      </a>
+    </div>
+  </section>
+  <footer><span>Stable Audio 3 Small SFX</span><span>WAV · 44.1 kHz</span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const form = $('generator'), promptField = $('prompt'), duration = $('duration');
+const generate = $('generate'), buttonText = $('button-text'), status = $('status');
+const player = $('player'), audio = $('audio'), download = $('download');
+let resultUrl;
+
+for (const chip of form.querySelectorAll('.chip')) {
+  chip.onclick = () => {
+    promptField.value = chip.dataset.prompt;
+    duration.value = chip.dataset.seconds;
+    promptField.focus();
+  };
+}
+
+form.onsubmit = async event => {
+  event.preventDefault();
+  const prompt = promptField.value.trim();
+  const seconds = duration.valueAsNumber;
+  if (!prompt) {
+    status.textContent = '请先描述想生成的声音。';
+    status.classList.add('error');
+    promptField.focus();
+    return;
+  }
+
+  generate.disabled = true;
+  buttonText.textContent = '生成中…';
+  status.classList.remove('error');
+  status.textContent = resultUrl ? '正在生成新音效…' : '正在生成音效，首次运行需要加载模型…';
+  audio.pause();
+  try {
+    const response = await fetch('/generate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({prompt, duration: seconds}),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const wav = await response.blob();
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = URL.createObjectURL(wav);
+    audio.src = download.href = resultUrl;
+    download.download = 'bird-sfx-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.wav';
+    player.hidden = false;
+    status.textContent = seconds.toFixed(1) + ' 秒 · 已生成';
+  } catch (error) {
+    status.classList.add('error');
+    status.textContent = error instanceof TypeError ? '无法连接本地服务，请检查启动窗口。' : error.message;
+  } finally {
+    buttonText.textContent = '生成音效';
+    generate.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
