@@ -1,0 +1,204 @@
+#![windows_subsystem = "windows"]
+
+use serde_json::{json, Value};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, BufRead, BufReader, Read, Write},
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Child, ChildStdout, Command, Stdio},
+    sync::Mutex,
+};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
+
+struct Engine {
+    child: Child,
+    output: BufReader<ChildStdout>,
+}
+
+impl Engine {
+    fn start(root: &Path) -> Result<Self, String> {
+        let python = root.join(".venv/Scripts/python.exe");
+        if !python.is_file() {
+            return Err("找不到 Python 环境，请先运行 src\\setup.cmd。".into());
+        }
+        let mut child = Command::new(python)
+            .args(["-X", "utf8"])
+            .arg(root.join("src/engine.py"))
+            .arg("serve")
+            .current_dir(root)
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("无法启动本地推理：{e}"))?;
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Ok(Self { child, output })
+    }
+
+    fn request(&mut self, data: Value, progress: Channel<String>) -> Result<Value, String> {
+        let input = self.child.stdin.as_mut().unwrap();
+        writeln!(input, "{}", json!({ "action": "studio_generate", "data": data }))
+            .and_then(|_| input.flush())
+            .map_err(|e| format!("无法提交生成任务：{e}"))?;
+        for line in self.output.by_ref().lines() {
+            let reply: Value = serde_json::from_str(&line.map_err(|e| e.to_string())?)
+                .map_err(|e| format!("无法读取推理结果：{e}"))?;
+            if let Some(message) = reply["progress"].as_str() {
+                let _ = progress.send(message.to_owned());
+            } else if reply.get("ok").is_some() {
+                return Ok(reply);
+            }
+        }
+        let _ = self.child.wait();
+        Err("本地推理进程已退出，请重新生成。可用 CLI 查看详细错误。".into())
+    }
+}
+
+struct Studio {
+    root: PathBuf,
+    temp: Option<tempfile::TempDir>,
+    engine: Option<Engine>,
+    latest: Option<PathBuf>,
+    sequence: u64,
+}
+
+#[tauri::command]
+async fn generate(
+    app: AppHandle,
+    prompt: String,
+    duration: f64,
+    seed: Option<u32>,
+    progress: Channel<String>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<Studio>>();
+        let mut studio = state.lock().map_err(|e| e.to_string())?;
+        studio.sequence += 1;
+        let path = studio.temp.as_ref().unwrap().path().join(format!("preview-{}.wav", studio.sequence));
+        if studio.engine.is_none() {
+            studio.engine = Some(Engine::start(&studio.root)?);
+        }
+        let request = json!({
+            "prompt": prompt, "duration": duration, "seed": seed.map_or(-1, i64::from), "out": path
+        });
+        let reply = match studio.engine.as_mut().unwrap().request(request, progress) {
+            Ok(reply) => reply,
+            Err(error) => {
+                studio.engine = None;
+                return Err(error);
+            }
+        };
+        if reply["ok"] != true {
+            return Err(reply["error"].as_str().unwrap_or("生成失败。").into());
+        }
+        app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
+        if let Some(previous) = studio.latest.replace(path) {
+            let _ = fs::remove_file(previous);
+        }
+        Ok(reply["results"][0].clone())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn output_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    let mut file = name.to_owned();
+    if !file.to_ascii_lowercase().ends_with(".wav") {
+        file.push_str(".wav");
+    }
+    let stem = &file[..file.len() - 4];
+    let device = stem.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let port = device.strip_prefix("COM").or_else(|| device.strip_prefix("LPT"));
+    if stem.is_empty()
+        || stem.ends_with(['.', ' '])
+        || stem.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+        || matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || port.is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+    {
+        return Err("请输入有效的 Windows 文件名，无需填写路径。".into());
+    }
+    Ok(file)
+}
+
+#[tauri::command]
+fn export(state: State<'_, Mutex<Studio>>, name: String) -> Result<PathBuf, String> {
+    let studio = state.lock().map_err(|e| e.to_string())?;
+    let preview = studio.latest.as_ref().ok_or("请先生成音效。")?;
+    export_wav(preview, &studio.root.join("Outputs"), &name)
+}
+
+fn export_wav(preview: &Path, folder: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = output_name(name)?;
+    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let dest = folder.join(name);
+    let mut source = fs::File::open(preview).map_err(|e| e.to_string())?;
+    let mut target = OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            "已有同名 WAV，请换一个文件名。".into()
+        } else {
+            format!("无法导出：{e}")
+        }
+    })?;
+    if let Err(error) = io::copy(&mut source, &mut target) {
+        drop(target);
+        let _ = fs::remove_file(&dest);
+        return Err(format!("无法导出：{error}"));
+    }
+    Ok(dest)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let exe = std::env::current_exe()?;
+            app.manage(Mutex::new(Studio {
+                root: exe.parent().unwrap().to_owned(),
+                temp: Some(tempfile::Builder::new().prefix("bird-audio-").tempdir()?),
+                engine: None,
+                latest: None,
+                sequence: 0,
+            }));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![generate, export])
+        .build(tauri::generate_context!())
+        .expect("无法打开 BIRD Audio")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Ok(mut studio) = app.state::<Mutex<Studio>>().try_lock() {
+                    studio.engine.take();
+                    studio.temp.take();
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{export_wav, fs, output_name};
+
+    #[test]
+    fn validates_export_names() {
+        assert_eq!(output_name(" 脚步 ").unwrap(), "脚步.wav");
+        assert_eq!(output_name("hit.WAV").unwrap(), "hit.WAV");
+        for name in ["", ".wav", "../hit", "C:hit", "NUL.wav", "LPT²", "hit .wav"] {
+            assert!(output_name(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn exports_preview_bytes_and_keeps_an_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let preview = temp.path().join("preview.wav");
+        let folder = temp.path().join("Outputs");
+        fs::write(&preview, b"RIFF sample").unwrap();
+        let saved = export_wav(&preview, &folder, "脚步").unwrap();
+        assert_eq!(saved, folder.join("脚步.wav"));
+        fs::write(&preview, b"RIFF replacement").unwrap();
+        assert!(export_wav(&preview, &folder, "脚步.wav").is_err());
+        assert_eq!(fs::read(saved).unwrap(), b"RIFF sample");
+    }
+}

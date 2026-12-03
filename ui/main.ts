@@ -1,0 +1,167 @@
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import './studio.css';
+
+function el<T extends HTMLElement>(id: string) {
+  return document.getElementById(id) as T;
+}
+
+const form = el<HTMLFormElement>('generate');
+const prompt = el<HTMLTextAreaElement>('prompt');
+const duration = el<HTMLInputElement>('duration');
+const seed = el<HTMLInputElement>('seed');
+const run = el<HTMLButtonElement>('run');
+const status = el('status');
+const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button');
+const result = el('result');
+const audio = el<HTMLAudioElement>('audio');
+const seek = el<HTMLInputElement>('seek');
+const play = el<HTMLButtonElement>('play');
+const openExport = el<HTMLButtonElement>('open-export');
+const dialog = el<HTMLDialogElement>('export-dialog');
+const filename = el<HTMLInputElement>('filename');
+const save = el<HTMLButtonElement>('save');
+const exportError = el('export-error');
+const svg = document.querySelector('#waveform')!;
+
+type Preview = {
+  path: string; duration: number; seed: number; waveform: number[];
+  clipped_frames: number; issues: string[];
+};
+
+let latest: Preview | undefined;
+let bars: SVGRectElement[] = [];
+
+const examples: Record<string, [number, string]> = {
+  click: [0.5, 'One short, crisp button click, a tight mechanical snap with a soft low tick, close mic, dry, quick decay.'],
+  steps: [2.3, 'Three distinct footsteps crunching on loose gravel at a steady walking pace, close mic, outdoors, dry and detailed.'],
+  impact: [1.3, 'A heavy wooden crate drops flat onto stone, one sharp rattle followed by a deep thud and a short warehouse echo.'],
+  rain: [8, 'Steady light rain tapping a closed window, soft intermittent droplets on the glass, heard from a quiet room, even throughout.'],
+};
+
+document.querySelectorAll<HTMLButtonElement>('[data-example]').forEach(button => {
+  button.addEventListener('click', () => {
+    const [seconds, text] = examples[button.dataset.example!];
+    prompt.value = text;
+    duration.value = String(seconds);
+    prompt.focus();
+  });
+});
+
+function message(target: HTMLElement, text: string, error = false) {
+  target.textContent = text;
+  target.classList.toggle('error', error);
+}
+
+function timeText(seconds: number) {
+  const tenths = Math.floor(seconds * 10 + 1e-6);
+  return Math.floor(tenths / 600) + ':' +
+    String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
+}
+
+function updatePlayback() {
+  if (!latest) return;
+  const progress = audio.currentTime / (audio.duration || latest.duration);
+  seek.value = String(Math.round(progress * 1000));
+  bars.forEach((bar, i) => bar.classList.toggle('played', i + 0.5 <= progress * bars.length));
+  el('time').textContent = timeText(audio.currentTime) + ' / ' + timeText(latest.duration);
+  play.textContent = audio.paused ? '▶ 试听' : 'Ⅱ 暂停';
+}
+
+function showPreview(preview: Preview) {
+  latest = preview;
+  result.removeAttribute('title');
+  const width = 800 / preview.waveform.length;
+  bars = preview.waveform.map((peak, i) => {
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    const height = Math.max(1, 76 * peak);
+    rect.setAttribute('x', String(i * width));
+    rect.setAttribute('width', String(width * 0.62));
+    rect.setAttribute('y', String(42 - height / 2));
+    rect.setAttribute('height', String(height));
+    rect.setAttribute('rx', '1');
+    return rect;
+  });
+  svg.replaceChildren(...bars);
+  el('empty').hidden = true;
+  el('used-seed').textContent = '种子 ' + preview.seed;
+  filename.value = 'sfx-' + preview.seed;
+  audio.src = convertFileSrc(preview.path);
+  updatePlayback();
+  if (preview.clipped_frames) {
+    message(result, '检测到满幅采样，建议试听确认。', true);
+  } else if (preview.issues.includes('below_silence_threshold')) {
+    message(result, '音量很低，建议试听或重新生成。', true);
+  } else {
+    message(result, '');
+  }
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (run.disabled) return;
+  const text = prompt.value.trim();
+  if (!text) {
+    message(status, '请输入声音描述。', true);
+    prompt.focus();
+    return;
+  }
+  controls.forEach(control => { control.disabled = true; });
+  openExport.disabled = true;
+  play.disabled = true;
+  seek.disabled = true;
+  audio.pause();
+  message(status, '正在准备生成…');
+  run.querySelector('span')!.textContent = '生成中…';
+  const progress = new Channel<string>();
+  progress.onmessage = stage => {
+    message(status, stage.includes('加载模型') ? '正在加载本地模型…' : '正在生成音效…');
+  };
+  try {
+    const preview = await invoke<Preview>('generate', {
+      prompt: text, duration: duration.valueAsNumber, seed: seed.value ? seed.valueAsNumber : null, progress,
+    });
+    showPreview(preview);
+    message(status, '');
+  } catch (error) {
+    const detail = String(error);
+    message(status, detail.includes('1455') ? '系统可用内存不足。其他任务结束后再试。' : detail, true);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    play.disabled = seek.disabled = openExport.disabled = !latest;
+    run.querySelector('span')!.textContent = '生成音效';
+  }
+});
+
+play.addEventListener('click', () => {
+  if (audio.paused) {
+    void audio.play().catch(() => message(result, '无法播放这段预览音频。', true));
+  } else {
+    audio.pause();
+  }
+});
+seek.addEventListener('input', () => {
+  if (Number.isFinite(audio.duration)) audio.currentTime = audio.duration * seek.valueAsNumber / 1000;
+});
+for (const event of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'ended']) audio.addEventListener(event, updatePlayback);
+
+openExport.addEventListener('click', () => {
+  message(exportError, '');
+  dialog.showModal();
+  filename.select();
+});
+el('close-export').addEventListener('click', () => dialog.close());
+el<HTMLFormElement>('export').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (save.disabled) return;
+  save.disabled = true;
+  try {
+    const path = await invoke<string>('export', { name: filename.value });
+    dialog.close();
+    message(result, '已保存：' + path.split(/[\\/]/).pop());
+    result.title = path;
+  } catch (error) {
+    message(exportError, String(error), true);
+  } finally {
+    save.disabled = false;
+  }
+});

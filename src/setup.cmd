@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 set "PYTHONUTF8=1"
 set "BASE_PYTHON=D:\AI\Anaconda\envs\pytorch\python.exe"
 set "APP_PYTHON=.venv\Scripts\python.exe"
@@ -11,7 +11,7 @@ if not exist "%APP_PYTHON%" (
   if errorlevel 1 goto fail
 )
 if not exist ".venv\bird-audio-ready-v1" (
-  "%APP_PYTHON%" -m pip install -r requirements.txt
+  "%APP_PYTHON%" -m pip install -r src\requirements.txt
   if errorlevel 1 goto fail
   "%APP_PYTHON%" -m pip install --no-deps --index-url https://download.pytorch.org/whl/cu130 torchaudio==2.11.0+cu130
   if errorlevel 1 goto fail
@@ -27,8 +27,6 @@ if not exist ".venv\bird-audio-ready-v1" (
   if errorlevel 1 goto fail
   type nul > ".venv\bird-audio-ready-v1"
 )
-"%APP_PYTHON%" app.py %*
-if errorlevel 1 goto fail
 exit /b 0
 
 :fail
