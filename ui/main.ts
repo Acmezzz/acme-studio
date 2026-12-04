@@ -69,9 +69,23 @@ function updatePlayback() {
   play.textContent = audio.paused ? '▶ 试听' : 'Ⅱ 暂停';
 }
 
-function showPreview(preview: Preview) {
+function showPreview(preview: Preview | undefined) {
   latest = preview;
   result.removeAttribute('title');
+  if (!preview) {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    bars = [];
+    svg.replaceChildren();
+    el('empty').hidden = false;
+    el('time').textContent = '0:00.0 / —';
+    seek.value = '0';
+    play.textContent = '▶ 试听';
+    play.disabled = seek.disabled = openExport.disabled = true;
+    message(result, '');
+    return;
+  }
   const width = 800 / preview.waveform.length;
   bars = preview.waveform.map((peak, i) => {
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -99,7 +113,7 @@ function showPreview(preview: Preview) {
 }
 
 const library = resultLibrary('wav', el('sound-library'), (item: Preview) => timeText(item.duration),
-  showPreview, error => message(result, error, true));
+  showPreview, error => message(result, error, true), () => {}, () => !run.disabled);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();

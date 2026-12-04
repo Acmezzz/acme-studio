@@ -17,6 +17,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "Image Runtime"
+TEXT_TEMPLATE = RUNTIME / "python/Lib/site-packages/comfyui_workflow_templates_json/templates/image_moss_image_t2i.json"
 MODEL_DIR = ROOT.parent / "Models/MOSS-Image"
 MODEL_PATHS_CONFIG = ROOT / "src/image-model-paths.yaml"
 MODELS = (
@@ -178,6 +179,48 @@ def upload(payload):
     return request("/upload/image", content, f"multipart/form-data; boundary={boundary}")["name"]
 
 
+def run_workflow(graph, output, report, stage, timeout=1200):
+    job = request("/prompt", {"prompt": graph})["prompt_id"]
+    report(stage)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        info = request("/history/" + job).get(job)
+        if info is not None:
+            result = info.get("outputs", {}).get(output)
+            if result:
+                return result
+            messages = info.get("status", {}).get("messages", [])
+            detail = next((body.get("exception_message") for tag, body in messages
+                           if tag == "execution_error"), None)
+            raise RuntimeError(detail or f"图像引擎未返回结果。日志：{RUNTIME / 'engine.log'}")
+        time.sleep(1)
+    stop()
+    raise TimeoutError("图像引擎响应超时，请重试。")
+
+
+def enhance_prompt(data, report):
+    prompt = data["prompt"].strip()
+    if not prompt:
+        raise ValueError("请先填写正向提示词。")
+    template = json.loads(TEXT_TEMPLATE.read_text(encoding="utf-8"))
+    nodes = template["definitions"]["subgraphs"][0]["nodes"]
+    settings = next(n["widgets_values_named"] for n in nodes if n["type"] == "TextGenerateV2")
+    system = next(n["widgets_values"][0] for n in nodes if n.get("title") == "Text (System prompt)")
+    graph = {
+        "1": {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": Path(MODELS[1]).name, "type": "moss_image", "device": "default"}},
+        "2": {"class_type": "TextGenerateV2", "inputs": {
+            **settings, "clip": ["1", 0], "prompt": prompt, "system_prompt": system}},
+        "3": {"class_type": "PreviewAny", "inputs": {"source": ["2", 0]}},
+    }
+    start(report)
+    result = run_workflow(graph, "3", report, "正在增强提示词…")
+    enhanced = result["text"][0].strip()
+    if not enhanced or enhanced == "None":
+        raise RuntimeError("提示词增强没有返回文本，请重试。")
+    return {"prompt": enhanced}
+
+
 def generate(data, report):
     mode = data["mode"]
     prompt = data["prompt"].strip()
@@ -205,8 +248,8 @@ def generate(data, report):
         references = data.get("references")
         if references is None:
             references = [{"data": data["source"]}] if data.get("source") else []
-        if not 1 <= len(references) <= 10:
-            raise ValueError("请选择 1 至 10 张参考图。")
+        if not 1 <= len(references) <= 4:
+            raise ValueError("请选择 1 至 4 张参考图。")
     start(report)
     sources = []
     try:
@@ -216,26 +259,12 @@ def generate(data, report):
         graph, preview = workflow(mode, prompt, width, height, seed, sources,
                                   negative_prompt=data.get("negative_prompt"), steps=steps,
                                   slg=data.get("slg", True))
-        job = request("/prompt", {"prompt": graph})["prompt_id"]
-        report("正在加载权重或生成图像…")
-        deadline = time.monotonic() + 1200
-        while time.monotonic() < deadline:
-            info = request("/history/" + job).get(job)
-            if info is not None:
-                images = info.get("outputs", {}).get(preview, {}).get("images", [])
-                if not images:
-                    messages = info.get("status", {}).get("messages", [])
-                    detail = next((body.get("exception_message") for tag, body in messages
-                                   if tag == "execution_error"), None)
-                    raise RuntimeError(detail or f"图像生成失败。日志：{RUNTIME / 'engine.log'}")
-                image = request("/view?" + urlencode(images[0]))
-                out.parent.mkdir(parents=True, exist_ok=True)
-                with out.open("xb") as file:
-                    file.write(image)
-                return {"path": str(out), "width": width, "height": height, "seed": seed}
-            time.sleep(1)
-        stop()
-        raise TimeoutError("图像生成超时，请重试。")
+        result = run_workflow(graph, preview, report, "正在加载权重或生成图像…")
+        image = request("/view?" + urlencode(result["images"][0]))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("xb") as file:
+            file.write(image)
+        return {"path": str(out), "width": width, "height": height, "seed": seed}
     finally:
         for source in sources:
             (RUNTIME / "input" / source).unlink(missing_ok=True)

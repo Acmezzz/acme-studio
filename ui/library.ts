@@ -7,6 +7,28 @@ const search = document.querySelector<HTMLInputElement>('#library-search')!;
 const count = document.querySelector('#library-count')!;
 const empty = document.querySelector('#library-empty')!;
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const deleteDialog = document.querySelector<HTMLDialogElement>('#library-delete-dialog')!;
+const deleteConfirm = document.querySelector<HTMLButtonElement>('#library-delete-confirm')!;
+const deleteCancel = document.querySelector<HTMLButtonElement>('#library-delete-cancel')!;
+const deleteError = document.querySelector('#library-delete-error')!;
+let deleteResult: (() => Promise<void>) | undefined;
+
+deleteCancel.addEventListener('click', () => deleteDialog.close());
+deleteDialog.addEventListener('cancel', event => { if (deleteConfirm.disabled) event.preventDefault(); });
+document.querySelector('#library-delete-form')!.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (deleteConfirm.disabled || !deleteResult) return;
+  deleteConfirm.disabled = deleteCancel.disabled = true;
+  deleteError.textContent = '';
+  try {
+    await deleteResult();
+    deleteDialog.close();
+  } catch (error) {
+    deleteError.textContent = String(error);
+  } finally {
+    deleteConfirm.disabled = deleteCancel.disabled = false;
+  }
+});
 
 export function showLibrary(image: boolean) {
   document.getElementById('sound-library')!.hidden = image;
@@ -17,7 +39,8 @@ export function showLibrary(image: boolean) {
 
 export function resultLibrary<T extends LibraryItem>(
   kind: 'png' | 'wav', list: HTMLElement, detail: (item: T) => string,
-  show: (item: T) => void, showError: (error: string) => void, open?: () => void,
+  show: (item: T | undefined) => void, showError: (error: string) => void,
+  onDeleted: (item: T) => void, canDelete: () => boolean, open?: () => void,
 ) {
   const items = new Map<string, T>();
   let selected = '';
@@ -25,9 +48,9 @@ export function resultLibrary<T extends LibraryItem>(
   let failed = false;
   let visible: T[] = [];
 
-  function select(item: T) {
-    selected = item.id;
-    for (const button of Array.from(list.querySelectorAll('button'))) {
+  function select(item: T | undefined) {
+    selected = item?.id ?? '';
+    for (const button of Array.from(list.querySelectorAll<HTMLButtonElement>('[data-result]'))) {
       button.setAttribute('aria-pressed', String(button.dataset.result === selected));
     }
     show(item);
@@ -66,7 +89,33 @@ export function resultLibrary<T extends LibraryItem>(
       button.append(info);
       button.addEventListener('click', () => select(item));
       if (open) button.addEventListener('dblclick', open);
-      return button;
+      const remove = document.createElement('button');
+      remove.className = 'library-remove';
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.title = remove.ariaLabel = '删除成品：' + item.title;
+      remove.addEventListener('click', () => {
+        if (!canDelete()) {
+          showError('请等当前任务完成后再删除成品。');
+          return;
+        }
+        document.querySelector('#library-delete-title')!.textContent = item.title;
+        deleteError.textContent = '';
+        deleteResult = async () => {
+          if (!canDelete()) throw new Error('请等当前任务完成后再删除成品。');
+          await invoke('delete_result', { kind, id: item.id });
+          const index = visible.indexOf(item);
+          items.delete(item.id);
+          render();
+          if (selected === item.id) select(visible[index] ?? visible.at(-1));
+          onDeleted(item);
+        };
+        deleteDialog.showModal();
+      });
+      const row = document.createElement('div');
+      row.className = 'library-row';
+      row.append(button, remove);
+      return row;
     }));
     if (!list.hidden) {
       count.textContent = query ? `${visible.length} / ${newest.length}` : String(newest.length);

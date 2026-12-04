@@ -97,7 +97,10 @@
             <label class="image-slg"><input id="pixel-restore-size" type="checkbox" role="switch" checked> 最邻近放大到原尺寸</label>
           </div>
           <fieldset id="image-generation-settings" class="plain-fields">
-            <label for="image-prompt" id="image-prompt-label">正向提示词</label>
+            <div class="prompt-heading">
+              <label for="image-prompt" id="image-prompt-label">正向提示词</label>
+              <button id="enhance-prompt" type="button">增强提示词</button>
+            </div>
             <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
             <div class="negative-field">
               <label for="image-negative">负向提示词</label>
@@ -128,7 +131,7 @@
                 <input id="image-height" type="number" min="16" max="16384" step="16" value="1024" required aria-describedby="image-size-hint">
               </div>
             </div>
-            <p id="image-size-hint" class="hint">宽高以 16 px 为单位。</p>
+            <p id="image-size-hint" class="hint">画幅已锁定，修改宽或高会联动。</p>
             <fieldset id="layout-editor" class="negative-field" disabled hidden>
               <legend>版式框</legend>
               <div id="layout-board" role="img" aria-label="版式框位置预览"></div>
@@ -173,6 +176,19 @@
     </main>
       </div>
     </div>
+
+    <dialog id="library-delete-dialog" aria-labelledby="library-delete-heading">
+      <form id="library-delete-form">
+        <h2 id="library-delete-heading">删除成品？</h2>
+        <p id="library-delete-title"></p>
+        <p class="hint">将从成品库中删除文件，已导出的副本会保留。</p>
+        <p class="status error" id="library-delete-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="library-delete-cancel" type="button" autofocus>取消</button>
+          <button id="library-delete-confirm" type="submit">删除</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="image-viewer" aria-labelledby="viewer-title">
       <div class="viewer-heading">

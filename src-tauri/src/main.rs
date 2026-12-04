@@ -133,6 +133,22 @@ async fn list_results(app: AppHandle, kind: String) -> Result<Vec<Value>, String
     Ok(results)
 }
 
+fn delete_library_entry(root: &Path, kind: &str, id: &str) -> Result<(), String> {
+    let file = library_file(root, kind, id)?;
+    let entry = file.parent().unwrap();
+    let target = entry.canonicalize().map_err(|e| format!("无法找到成品：{e}"))?;
+    let expected = root.canonicalize().map_err(|e| e.to_string())?.join("Library").join(kind).join(id);
+    if target != expected || !file.is_file() || !entry.join("result.json").is_file() {
+        return Err("这不是工作台成品，无法删除。".into());
+    }
+    fs::remove_dir_all(target).map_err(|e| format!("无法删除成品：{e}"))
+}
+
+#[tauri::command]
+fn delete_result(state: State<'_, Studio>, kind: String, id: String) -> Result<(), String> {
+    delete_library_entry(&state.root, &kind, &id)
+}
+
 fn read_results(root: &Path, kind: &str) -> Result<Vec<Value>, String> {
     let folder = collection(root, kind)?;
     let entries = match fs::read_dir(folder) {
@@ -213,6 +229,13 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
     }).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn enhance_prompt(app: AppHandle, prompt: String, progress: Channel<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Studio>().request("enhance_prompt", json!({ "prompt": prompt }), progress)
+    }).await.map_err(|e| e.to_string())?
+}
+
 fn output_name(name: &str, extension: &str) -> Result<String, String> {
     let name = name.trim();
     let mut file = name.to_owned();
@@ -269,7 +292,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results, delete_result, enhance_prompt])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {
@@ -283,7 +306,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{export_media, fs, json, library_file, media_path, new_entry, output_name, persist_entry, read_results};
+    use super::{delete_library_entry, export_media, fs, json, library_file, media_path, new_entry, output_name, persist_entry, read_results};
 
     #[test]
     fn validates_export_names() {
@@ -327,5 +350,13 @@ mod tests {
         let older = library_file(root, "png", &ids[0]).unwrap();
         let target = export_media(&older, &root.join("Outputs"), "原图", ".png").unwrap();
         assert_eq!(fs::read_to_string(target).unwrap(), "原图");
+        assert!(delete_library_entry(root, "png", "../Outputs").is_err());
+        assert!(delete_library_entry(root, "wav", &ids[0]).is_err());
+        delete_library_entry(root, "png", &ids[0]).unwrap();
+        assert!(!older.parent().unwrap().exists());
+        let remaining = read_results(root, "png").unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0]["id"].as_str(), Some(ids[1].as_str()));
+        assert_eq!(fs::read_to_string(root.join("Outputs/原图.png")).unwrap(), "原图");
     }
 }

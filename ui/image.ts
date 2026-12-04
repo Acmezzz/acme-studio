@@ -10,13 +10,14 @@ type InputMode = 'edit' | 'pixelate';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
-type ImageSource = { input: File | Preview; url: string; title: string };
-const maxReferences = 10;
+type ImageSource = { input: File | Preview; url: string; title: string; dimensions?: [number, number] };
+const maxReferences = 4;
 
 const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]');
 const modes = document.querySelectorAll<HTMLButtonElement>('[data-mode]');
 const form = el<HTMLFormElement>('image-form');
 const prompt = el<HTMLTextAreaElement>('image-prompt');
+const enhance = el<HTMLButtonElement>('enhance-prompt');
 const negative = el<HTMLTextAreaElement>('image-negative');
 const steps = el<HTMLInputElement>('image-steps');
 const slg = el<HTMLInputElement>('image-slg');
@@ -93,6 +94,7 @@ modes.forEach(button => button.addEventListener('click', () => {
   }
   el('pixel-options').hidden = !pixelating;
   el('image-source-field').hidden = !editing && !pixelating;
+  enhance.hidden = editing;
   el('image-run').textContent = pixelating ? '开始降采样' : '生成图像';
   message(status, '');
   refreshSource();
@@ -108,7 +110,11 @@ modes.forEach(button => button.addEventListener('click', () => {
   height.value = values.height;
   el('image-prompt-label').textContent = editing ? '正向提示词（编辑指令）' : '正向提示词';
   prompt.placeholder = editing ? '例如：保留图 1 的人物和构图，参考图 2 的配色。' : '描述主体、构图、光线和风格。';
-  applyRatio();
+  if (!values.width) applyRatio();
+  else {
+    syncSizeControls();
+    updateCanvasSize();
+  }
 }));
 
 pickSource.addEventListener('click', () => source.click());
@@ -135,13 +141,14 @@ function addSources(targetMode: InputMode, inputs: (File | Preview)[]) {
     message(status, '单张本地图像不能超过 20 MB。', true);
     return;
   }
+  const previousFirst = current[0];
   if (targetMode === 'pixelate') current.splice(0).forEach(releaseSource);
   current.push(...added.map(input => input instanceof File
     ? { input, url: URL.createObjectURL(input), title: input.name }
-    : { input, url: convertFileSrc(input.path), title: input.title }));
+    : { input, url: convertFileSrc(input.path), title: input.title, dimensions: [input.width, input.height] as [number, number] }));
   message(status, '');
   refreshSource();
-  if (targetMode === 'edit' && ratio.value === 'source') applyRatio();
+  if (targetMode === 'edit' && current[0] !== previousFirst && ratio.value === 'source') applyRatio();
 }
 
 function refreshSource() {
@@ -160,8 +167,12 @@ function refreshSource() {
     const thumb = document.createElement('img');
     thumb.alt = '';
     thumb.draggable = false;
-    if (editing && index === 0) {
-      thumb.onload = () => { if (thumb.isConnected && mode === 'edit' && ratio.value === 'source') applyRatio(); };
+    if (editing && index === 0 && !item.dimensions) {
+      thumb.onload = () => {
+        if (item.dimensions) return;
+        item.dimensions = [thumb.naturalWidth, thumb.naturalHeight];
+        if (mode === 'edit' && ratio.value === 'source' && sources.edit[0] === item) applyRatio();
+      };
     }
     thumb.src = item.url;
     const caption = document.createElement('span');
@@ -174,7 +185,7 @@ function refreshSource() {
     remove.addEventListener('click', () => {
       releaseSource(current.splice(index, 1)[0]);
       refreshSource();
-      if (editing && ratio.value === 'source') applyRatio();
+      if (editing && index === 0 && ratio.value === 'source') applyRatio();
       pickSource.focus();
     });
     row.append(thumb, caption, remove);
@@ -182,16 +193,39 @@ function refreshSource() {
   }));
 }
 
+function lockedRatio() {
+  if (ratio.value === 'source') return sources.edit[0]?.dimensions ?? [1, 1];
+  return ratio.value.split(':').map(Number);
+}
+
+function fitSize(axis: number, size: number) {
+  const [w, h] = lockedRatio();
+  const parts = [w, h];
+  if (ratio.value === 'source') {
+    const align = (value: number) => Math.min(16384, Math.max(16, Math.round(value / 16) * 16));
+    const anchor = align(Math.min(size, 16384 * parts[axis] / parts[1 - axis]));
+    return parts.map(part => align(anchor * part / parts[axis]));
+  }
+  const unit = Math.min(Math.floor(16384 / (16 * Math.max(w, h))), Math.max(1, Math.round(size / (16 * parts[axis]))));
+  return [16 * w * unit, 16 * h * unit];
+}
+
+function syncSizeControls() {
+  const custom = ratio.value === 'custom';
+  const sourceSize = ratio.value === 'source';
+  const units = custom || sourceSize ? [1, 1] : lockedRatio();
+  [width, height].forEach((input, axis) => {
+    input.step = input.min = String(16 * units[axis]);
+  });
+  el('image-size-hint').textContent = custom ? '宽高可独立调整，须为 16 px 的倍数。'
+    : sourceSize ? '宽高按图 1 联动，尺寸对齐到 16 px。' : '画幅已锁定，修改宽或高会联动。';
+}
+
 function applyRatio() {
+  syncSizeControls();
   if (ratio.value !== 'custom') {
-    const first = sourceList.querySelector('img');
-    const [w, h] = ratio.value === 'source'
-      ? [first?.naturalWidth || 1, first?.naturalHeight || 1]
-      : ratio.value.split(':').map(Number);
-    const scale = 1024 / Math.sqrt(w * h);
-    const align = (size: number) => Math.max(16, Math.min(16384, Math.round(size * scale / 16) * 16));
-    width.valueAsNumber = align(w);
-    height.valueAsNumber = align(h);
+    const [w, h] = lockedRatio();
+    [width.valueAsNumber, height.valueAsNumber] = fitSize(0, 1024 * Math.sqrt(w / h));
   }
   updateCanvasSize();
 }
@@ -208,12 +242,19 @@ function updateCanvasSize() {
 }
 
 ratio.addEventListener('change', applyRatio);
-for (const size of [width, height]) {
-  size.addEventListener('input', () => {
-    ratio.value = 'custom';
+[width, height].forEach((input, axis, dimensions) => {
+  function resize(commit: boolean) {
+    const value = input.valueAsNumber;
+    if (ratio.value !== 'custom' && Number.isFinite(value) && value > 0) {
+      const size = fitSize(axis, value);
+      dimensions[1 - axis].valueAsNumber = size[1 - axis];
+      if (commit) input.valueAsNumber = size[axis];
+    }
     updateCanvasSize();
-  });
-}
+  }
+  input.addEventListener('input', () => resize(false));
+  input.addEventListener('change', () => resize(true));
+});
 
 const positions = [['x', '左'], ['y', '上'], ['w', '宽'], ['h', '高']] as const;
 let activeBox: HTMLFieldSetElement | undefined;
@@ -373,6 +414,7 @@ boxSelection.addEventListener('change', () => {
   const field = layout.children[boxSelection.selectedIndex] as HTMLFieldSetElement | undefined;
   if (field) selectBox(field);
 });
+syncSizeControls();
 updateCanvasSize();
 
 function encodeImage(file: File) {
@@ -384,8 +426,19 @@ function encodeImage(file: File) {
   });
 }
 
-function showPreview(item: Preview) {
+function showPreview(item: Preview | undefined) {
   preview = item;
+  if (!item) {
+    output.removeAttribute('src');
+    output.hidden = true;
+    el('image-empty').hidden = false;
+    el('image-size').textContent = '';
+    openViewerButton.disabled = true;
+    resultActions.forEach(button => { button.disabled = true; });
+    if (viewer.open) viewer.close();
+    message(el('image-result-status'), '');
+    return;
+  }
   output.src = convertFileSrc(item.path);
   output.classList.toggle('pixelated', Boolean(item.pixelated));
   output.hidden = false;
@@ -424,7 +477,20 @@ function openViewer() {
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
   `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
-  error => message(el('image-result-status'), error, true), openViewer);
+  error => message(el('image-result-status'), error, true), item => {
+    for (const sourceMode of ['edit', 'pixelate'] as const) {
+      const current = sources[sourceMode];
+      const index = current.findIndex(({ input }) => !(input instanceof File) && input.id === item.id);
+      if (index < 0) continue;
+      current.splice(index, 1);
+      if (mode === sourceMode) {
+        refreshSource();
+        if (mode === 'edit' && index === 0 && ratio.value === 'source') applyRatio();
+      } else if (sourceMode === 'edit' && index === 0 && settings.edit.ratio === 'source') {
+        settings.edit.width = settings.edit.height = '';
+      }
+    }
+  }, () => !busy, openViewer);
 
 const editMode = document.querySelector<HTMLButtonElement>('[data-mode="edit"]')!;
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
@@ -486,13 +552,42 @@ pixelButton.addEventListener('click', () => {
   el('image-run').focus();
 });
 
+function setBusy(value: boolean) {
+  busy = value;
+  form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
+    'input, textarea, select, button',
+  ).forEach(control => { control.disabled = value; });
+  resultActions.forEach(button => { button.disabled = value || !preview; });
+}
+
+enhance.addEventListener('click', async () => {
+  const text = prompt.value.trim();
+  if (busy || (mode !== 'text' && mode !== 'layout')) return;
+  if (!text) {
+    message(status, '请先填写正向提示词。', true);
+    prompt.focus();
+    return;
+  }
+  const progress = new Channel<string>();
+  progress.onmessage = stage => message(status, stage);
+  setBusy(true);
+  message(status, '正在准备提示词增强…');
+  try {
+    const enhanced = await invoke<{ prompt: string }>('enhance_prompt', { prompt: text, progress });
+    prompt.value = enhanced.prompt;
+    message(status, '提示词已增强，可以继续编辑。');
+  } catch (error) {
+    message(status, String(error), true);
+  } finally {
+    setBusy(false);
+    prompt.focus();
+  }
+});
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
-  const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>('input, textarea, select, button');
-  busy = true;
-  controls.forEach(control => { control.disabled = true; });
-  resultActions.forEach(button => { button.disabled = true; });
+  setBusy(true);
   message(status, '正在准备…');
   try {
     if (mode === 'edit' && !sources.edit.length) {
@@ -502,8 +597,10 @@ form.addEventListener('submit', async event => {
     if (mode === 'pixelate' && !pixel) {
       throw new Error('请选择一张原图。');
     }
-    if (mode === 'edit' && ratio.value === 'source') {
-      await sourceList.querySelector('img')!.decode();
+    if (mode === 'edit' && ratio.value === 'source' && !sources.edit[0].dimensions) {
+      const first = sourceList.querySelector('img')!;
+      await first.decode();
+      sources.edit[0].dimensions = [first.naturalWidth, first.naturalHeight];
       applyRatio();
     }
     const progress = new Channel<string>();
@@ -525,9 +622,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     message(status, String(error), true);
   } finally {
-    busy = false;
-    controls.forEach(control => { control.disabled = false; });
-    resultActions.forEach(button => { button.disabled = !preview; });
+    setBusy(false);
   }
 });
 
