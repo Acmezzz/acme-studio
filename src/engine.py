@@ -136,6 +136,8 @@ def generate(data, report, waveform=False):
         raise FileExistsError("已有同名 WAV，请换一个名称或输出目录。")
 
     model = local_model(report)
+    from moss_loader import synthesize
+
     out.parent.mkdir(parents=True, exist_ok=True)
     results = []
     for index, path in enumerate(paths):
@@ -148,11 +150,12 @@ def generate(data, report, waveform=False):
                 yield timestep
             report("正在解码音频…")
 
-        samples = model(
+        samples = synthesize(
+            model, report,
             prompt=p["prompt"], negative_prompt=p["negative_prompt"],
             seconds=p["duration"], num_inference_steps=p["steps"], seed=seed,
             progress_bar_cmd=progress,
-        )[0]
+        )
         y = samples.float().cpu().numpy().T
         if not np.isfinite(y).all():
             raise ValueError("模型生成了无效音频，请调整提示词或时长后再试。")
