@@ -171,9 +171,9 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
-    if action in ("image_generate", "image_reverse", "generate", "studio_generate") and "pixelate" in sys.modules:
+    if action in ("image_generate", "generate", "studio_generate") and "pixelate" in sys.modules:
         sys.modules["pixelate"].release_gpu()
-    if action in ("image_generate", "image_reverse", "pixelate"):
+    if action in ("image_generate", "pixelate"):
         if _model is not None:
             import gc
             import torch
@@ -181,10 +181,6 @@ def dispatch(action, data, report):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
-        if action == "image_reverse":
-            from reverse_prompt import reverse
-
-            return reverse(data, report)
         if action == "pixelate":
             from image_engine import stop
             stop()
@@ -247,7 +243,7 @@ def serve():
         try:
             req = json.loads(line)
             action = req["action"]
-            if action in ("generate", "studio_generate", "image_generate", "image_reverse", "pixelate"):
+            if action in ("generate", "studio_generate", "image_generate", "pixelate"):
                 claim_gpu()
             result = run(action, req["data"], lambda progress: print(encode({"progress": progress}), file=wire, flush=True))
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:

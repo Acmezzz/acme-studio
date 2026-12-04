@@ -3,7 +3,6 @@ import { runBatch } from './batch';
 import { alignment, lockedSizes, maxArea, maxSide, megapixel, minArea } from './image-size';
 import { imageDragType, resultLibrary, showLibrary, type LibraryItem } from './library';
 import { encodeImage } from './image-source';
-import { initReverse } from './reverse';
 
 function el<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -54,7 +53,6 @@ const openViewerButton = el<HTMLButtonElement>('open-viewer');
 const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
 const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
-const reverseButton = el<HTMLButtonElement>('reverse-from-result');
 const clarity = el<HTMLInputElement>('pixel-clarity');
 const restoreSize = el<HTMLInputElement>('pixel-restore-size');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
@@ -67,7 +65,7 @@ let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
 let pixelSource: ImageSource | undefined;
-const resultActions = [exportButton, pixelButton, reverseButton];
+const resultActions = [exportButton, pixelButton];
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, count: count.value, slg: slg.checked,
@@ -86,7 +84,7 @@ function message(target: HTMLElement, text: string, error = false) {
 
 workspace.forEach(button => button.addEventListener('click', () => {
   const next = button.dataset.workspace;
-  for (const pane of ['sound', 'image', 'reverse']) el(pane + '-workspace').hidden = pane !== next;
+  for (const pane of ['sound', 'image']) el(pane + '-workspace').hidden = pane !== next;
   const image = next !== 'sound';
   if (el('image-library').hidden === image) showLibrary(image);
   workspace.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
@@ -481,24 +479,7 @@ const library = resultLibrary('png', el('image-library'), (item: Preview) =>
   `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true), item => {
     if (pixelSource && !(pixelSource.input instanceof File) && pixelSource.input.id === item.id) setSource();
-    reverse.forget(item.id);
-  }, () => !busy && !reverse.isBusy(), openViewer);
-
-const reverse = initReverse(library.get, () => preview, (positive, suggestedNegative) => {
-  if (busy) return false;
-  workspace[1].click();
-  document.querySelector<HTMLButtonElement>('[data-mode="text"]')!.click();
-  selectPane('settings');
-  prompt.value = positive;
-  enhance.checked = false;
-  if (suggestedNegative !== undefined) negative.value = suggestedNegative;
-  prompt.focus();
-  return true;
-});
-
-reverseButton.addEventListener('click', () => {
-  if (preview && !busy) reverse.open(preview);
-});
+  }, () => !busy, openViewer);
 
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
 

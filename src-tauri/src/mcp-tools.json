@@ -192,66 +192,6 @@
     }
   },
   {
-    "name": "reverse_prompt",
-    "description": "Produce detailed Chinese and English prompts from a reference. Revise mode also needs the generated image and old prompt. Each source accepts a PNG library ID or a local absolute PNG/JPEG/WebP path.",
-    "inputSchema": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "images"
-      ],
-      "properties": {
-        "mode": {
-          "enum": [
-            "recreate",
-            "style",
-            "composition",
-            "revise"
-          ],
-          "default": "recreate"
-        },
-        "preset": {
-          "enum": [
-            "auto",
-            "sprite",
-            "item",
-            "scene",
-            "ui"
-          ],
-          "default": "auto"
-        },
-        "subject": {
-          "type": "string"
-        },
-        "old_prompt": {
-          "type": "string"
-        },
-        "images": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 2,
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      }
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": false
-    }
-  },
-  {
     "name": "list_assets",
     "description": "List recent image or audio library items, newest first.",
     "inputSchema": {

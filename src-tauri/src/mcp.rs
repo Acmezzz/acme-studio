@@ -1,5 +1,5 @@
 use super::{delete_library_entry, export_media, library_file, read_image_prompts, read_results,
-    reverse_from_sources, save_image, save_sound, Studio};
+    save_image, save_sound, Studio};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::{
@@ -85,19 +85,6 @@ fn call(studio: &Studio, tool: &str, mut args: Value, cancelled: &AtomicBool, mu
             save_image(studio, json!({ "mode": "pixelate", "source_path": source, "title": title,
                 "clarity": args["clarity"].as_bool().unwrap_or(true),
                 "restore_size": args["restore_size"].as_bool().unwrap_or(true) }), true, progress)?
-        }
-        "reverse_prompt" => {
-            if args["mode"].is_null() {
-                args["mode"] = json!("recreate");
-            }
-            if args["preset"].is_null() {
-                args["preset"] = json!("auto");
-            }
-            let images = args["images"].as_array_mut().ok_or("Provide reference images.")?;
-            for input in images {
-                *input = json!({ "path": local_source(studio, input, "png")? });
-            }
-            reverse_from_sources(studio, args, true, progress)?
         }
         "list_assets" => {
             let kind = text(&args, "kind")?;
