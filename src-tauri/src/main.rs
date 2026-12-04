@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 
+mod engine_job;
+
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
     io::{self, BufRead, BufReader, Read, Write},
-    os::windows::process::CommandExt,
+    os::windows::{io::OwnedHandle, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
     sync::Mutex,
@@ -18,7 +20,7 @@ struct Engine {
 }
 
 impl Engine {
-    fn start(root: &Path) -> Result<Self, String> {
+    fn start(root: &Path) -> Result<(Self, OwnedHandle), String> {
         let python = root.join(".venv/Scripts/python.exe");
         if !python.is_file() {
             return Err("找不到 Python 环境，请先运行 src\\setup.cmd。".into());
@@ -34,8 +36,15 @@ impl Engine {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("无法启动本地推理：{e}"))?;
-        let output = BufReader::new(child.stdout.take().unwrap());
-        Ok(Self { child, output })
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut hello = String::new();
+        output.read_line(&mut hello).map_err(|e| e.to_string())?;
+        let pid = serde_json::from_str::<Value>(&hello).ok()
+            .and_then(|hello| hello["pid"].as_u64())
+            .and_then(|pid| u32::try_from(pid).ok())
+            .ok_or("本地推理进程未能启动。")?;
+        let job = engine_job::for_worker(pid).map_err(|e| format!("无法管理本地推理进程：{e}"))?;
+        Ok((Self { child, output }, job))
     }
 
     fn request(&mut self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
@@ -60,23 +69,50 @@ impl Engine {
 struct Studio {
     root: PathBuf,
     engine: Mutex<Option<Engine>>,
+    worker: Mutex<Worker>,
+}
+
+#[derive(Default)]
+struct Worker {
+    job: Option<OwnedHandle>,
+    image_active: bool,
 }
 
 impl Studio {
     fn request(&self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
         let mut engine = self.engine.lock().map_err(|e| e.to_string())?;
-        if engine.is_none() {
-            *engine = Some(Engine::start(&self.root)?);
+        {
+            let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
+            if worker.job.is_none() {
+                let (new_engine, job) = Engine::start(&self.root)?;
+                *engine = Some(new_engine);
+                worker.job = Some(job);
+            }
+            worker.image_active = matches!(action, "image_generate" | "pixelate");
         }
-        match engine.as_mut().unwrap().request(action, data, progress) {
+        let _ = progress.send("正在提交任务…".into());
+        let reply = engine.as_mut().unwrap().request(action, data, progress);
+        let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
+        worker.image_active = false;
+        match reply {
             Ok(reply) if reply["ok"] == true => Ok(reply),
             Ok(reply) => Err(reply["error"].as_str().unwrap_or("生成失败。").into()),
             Err(error) => {
+                worker.job.take();
                 engine.take();
                 Err(error)
             }
         }
     }
+}
+
+#[tauri::command]
+fn cancel_image(state: State<'_, Studio>) -> Result<(), String> {
+    let mut worker = state.worker.lock().map_err(|e| e.to_string())?;
+    if worker.image_active {
+        worker.job.take();
+    }
+    Ok(())
 }
 
 fn collection(root: &Path, kind: &str) -> Result<PathBuf, String> {
@@ -107,7 +143,14 @@ fn new_entry(root: &Path, kind: &str) -> Result<tempfile::TempDir, String> {
 fn record_entry(app: &AppHandle, entry: tempfile::TempDir, kind: &str, title: &str, mut result: Value) -> Result<Value, String> {
     let path = media_path(entry.path(), kind);
     app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
+    let thumbnail = entry.path().join("thumb.png");
+    if thumbnail.is_file() {
+        app.asset_protocol_scope().allow_file(&thumbnail).map_err(|e| e.to_string())?;
+    }
     persist_entry(entry, title, &mut result)?;
+    if thumbnail.is_file() {
+        result["thumbnail"] = json!(thumbnail);
+    }
     result["path"] = json!(path);
     Ok(result)
 }
@@ -129,6 +172,9 @@ async fn list_results(app: AppHandle, kind: String) -> Result<Vec<Value>, String
     let results = read_results(&studio.root, &kind)?;
     for item in &results {
         app.asset_protocol_scope().allow_file(Path::new(item["path"].as_str().unwrap())).map_err(|e| e.to_string())?;
+        if let Some(path) = item["thumbnail"].as_str() {
+            app.asset_protocol_scope().allow_file(Path::new(path)).map_err(|e| e.to_string())?;
+        }
     }
     Ok(results)
 }
@@ -163,6 +209,11 @@ fn read_results(root: &Path, kind: &str) -> Result<Vec<Value>, String> {
         let Ok(mut result) = serde_json::from_slice::<Value>(&data) else { continue };
         if !result.is_object() || !path.is_file() {
             continue;
+        }
+        result.as_object_mut().unwrap().remove("thumbnail");
+        let thumbnail = path.with_file_name("thumb.png");
+        if thumbnail.is_file() {
+            result["thumbnail"] = json!(thumbnail);
         }
         result["path"] = json!(path);
         results.push(result);
@@ -245,9 +296,17 @@ fn embedded_prompts(path: &Path) -> Option<Value> {
         }
     };
     let positive = caption("positive")?;
+    let positive_node = sampler["inputs"]["positive"][0].as_str()?;
     let layout = serde_json::from_str::<Value>(positive).ok();
-    let positive = layout.as_ref().and_then(|layout| layout["summary"]["caption"].as_str()).unwrap_or(positive);
-    Some(json!({ "positive": positive, "negative": caption("negative")? }))
+    let layout_caption = layout.as_ref().and_then(|layout| layout["summary"]["caption"].as_str());
+    let mode = if graph[positive_node]["class_type"] == "TextEncodeMOSSImageEdit" {
+        "edit"
+    } else if layout_caption.is_some() {
+        "layout"
+    } else {
+        "text"
+    };
+    Some(json!({ "positive": layout_caption.unwrap_or(positive), "negative": caption("negative")?, "mode": mode }))
 }
 
 #[tauri::command]
@@ -256,7 +315,11 @@ fn image_prompts(state: State<'_, Studio>, id: String) -> Result<Value, String> 
     let metadata = fs::read(path.with_extension("json")).map_err(|e| format!("无法读取成品：{e}"))?;
     let saved: Value = serde_json::from_slice(&metadata).map_err(|e| format!("无法读取成品：{e}"))?;
     if let Some(prompts) = saved.get("prompts") {
-        return Ok(prompts.clone());
+        let mut prompts = prompts.clone();
+        if prompts["mode"].is_null() {
+            prompts["mode"] = embedded_prompts(&path).map(|embedded| embedded["mode"].clone()).unwrap_or(json!("text"));
+        }
+        return Ok(prompts);
     }
     embedded_prompts(&path).ok_or_else(|| "这张图没有保存可复用的提示词。".into())
 }
@@ -314,16 +377,17 @@ fn main() {
             app.manage(Studio {
                 root: exe.parent().unwrap().to_owned(),
                 engine: Mutex::new(None),
+                worker: Mutex::new(Worker::default()),
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, cancel_image, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                if let Ok(mut engine) = app.state::<Studio>().engine.try_lock() {
-                    engine.take();
+                if let Ok(mut worker) = app.state::<Studio>().worker.lock() {
+                    worker.job.take();
                 }
             }
         });
@@ -401,6 +465,6 @@ mod tests {
         let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&[0; 3]).unwrap();
         writer.finish().unwrap();
-        assert_eq!(embedded_prompts(&path), Some(json!({"positive": "Layout caption", "negative": ""})));
+        assert_eq!(embedded_prompts(&path), Some(json!({"positive": "Layout caption", "negative": "", "mode": "layout"})));
     }
 }

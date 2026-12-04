@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
-export type LibraryItem = { id: string; title: string; created_at: number; path: string };
+export type LibraryItem = { id: string; title: string; created_at: number; path: string; thumbnail?: string };
 export const imageDragType = 'application/x-acme-image-id';
 
 const search = document.querySelector<HTMLInputElement>('#library-search')!;
@@ -69,7 +69,7 @@ export function resultLibrary<T extends LibraryItem>(
       if (kind === 'png') {
         const thumb = document.createElement('img');
         thumb.loading = 'lazy';
-        thumb.src = convertFileSrc(item.path);
+        thumb.src = convertFileSrc(item.thumbnail ?? item.path);
         thumb.alt = '';
         thumb.draggable = false;
         button.append(thumb);

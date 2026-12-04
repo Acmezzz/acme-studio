@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 import torch
 import torch.nn.functional as F
 
@@ -13,6 +13,13 @@ from pixel4x.model import LEGACY_MODEL_OPTIONS, MODEL_KINDS, SCALE, JointModel, 
 
 
 CHECKPOINT = Path(__file__).resolve().parents[2] / "Models/pixel4x.pt"
+_model = None
+
+
+def release_gpu():
+    if _model is not None and next(_model.parameters()).is_cuda:
+        _model.cpu()
+        torch.cuda.empty_cache()
 
 
 def load_model(checkpoint=CHECKPOINT):
@@ -47,18 +54,23 @@ def correct_clarity(rgb):
 
 @torch.inference_mode()
 def generate(data, report):
+    global _model
     source = data.get("source_path")
     if not source:
         source = BytesIO(b64decode(data["source"], validate=True))
     with Image.open(source, formats=["PNG", "JPEG", "WEBP"]) as image:
+        image = ImageOps.exif_transpose(image)
         if "A" in image.getbands() or "transparency" in image.info:
             rgba = image.convert("RGBA")
             image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba)
         pixels = np.array(image.convert("RGB"))
 
+    if _model is None:
+        report("正在加载 Pixel4x 权重…")
+        _model = load_model().to(memory_format=torch.channels_last)
     report("正在运行 Pixel4x 降采样…")
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = load_model().to(device, memory_format=torch.channels_last)
+    model = _model.to(device)
     rgb = torch.from_numpy(pixels).to(device).permute(2, 0, 1)[None].float()/255
     amp = device == "cuda" and torch.cuda.is_bf16_supported()
     with torch.autocast(device, dtype=torch.bfloat16, enabled=amp):

@@ -72,7 +72,11 @@
 
     <main id="image-workspace" hidden>
       <div class="intro"><h1>图像工作台</h1></div>
-      <div class="image-workbench">
+      <nav class="image-pane-nav" aria-label="图像工作区">
+        <button type="button" data-image-pane="settings" aria-pressed="true">生成设置</button>
+        <button type="button" data-image-pane="preview" aria-pressed="false">成品预览</button>
+      </nav>
+      <div class="image-workbench" id="image-workbench" data-pane="settings">
         <form id="image-form" class="card">
           <div class="image-modes" role="group" aria-label="图像模式">
             <button type="button" data-mode="text" aria-pressed="true">文生图</button>
@@ -118,7 +122,7 @@
                   <option value="4:3">4:3 横幅</option>
                   <option value="9:16">9:16 竖屏</option>
                   <option value="16:9">16:9 宽屏</option>
-                  <option value="21:9">21:9 超宽屏</option>
+                  <option value="7:3">21:9 超宽屏</option>
                   <option value="custom">自定义</option>
                 </select>
               </div>
@@ -152,6 +156,7 @@
               </div>
               <label class="image-slg"><input id="image-slg" type="checkbox" role="switch" checked> SLG</label>
             </fieldset>
+            <button id="image-cancel" type="button" hidden>取消</button>
             <button id="image-run" class="primary" type="submit">生成图像</button>
           </div>
           <p id="image-status" class="status" role="status"></p>
@@ -169,7 +174,7 @@
             <button id="reuse-prompts" type="button" disabled>复用提示词</button>
             <button id="edit-from-result" type="button" disabled>用作参考</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
-            <button class="outline" id="image-export" type="button" disabled>导出 PNG</button>
+            <button class="primary" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
           <p id="image-result-status" class="status" role="status"></p>
         </section>
@@ -197,7 +202,10 @@
         <div class="viewer-actions">
           <button id="viewer-prev" type="button" aria-label="上一张" title="上一张（←）">←</button>
           <button id="viewer-next" type="button" aria-label="下一张" title="下一张（→）">→</button>
-          <button id="viewer-zoom" type="button" aria-pressed="false">100%</button>
+          <button id="viewer-fit" type="button" aria-pressed="true">适合窗口</button>
+          <button id="viewer-actual" type="button">100%</button>
+          <input id="viewer-zoom" type="range" min="1" max="800" step="1" value="100" aria-label="缩放比例">
+          <output id="viewer-percent" for="viewer-zoom">100%</output>
           <button id="viewer-close" type="button" autofocus>关闭</button>
         </div>
       </div>

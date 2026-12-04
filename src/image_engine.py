@@ -10,7 +10,6 @@ import socket
 import subprocess
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -26,6 +25,8 @@ MODELS = (
     "vae/flux2-vae.safetensors",
     "loras/moss_image_edit_lora_rank_64_bf16.safetensors",
 )
+MIN_AREA = 512 ** 2
+MAX_AREA = 2 * 1024 ** 2
 SIZES = {"square": (1024, 1024), "portrait": (768, 1344), "landscape": (1344, 768)}
 NEGATIVE = "worst quality, bad anatomy, watermark, jpeg artifact"
 TEXT_SAMPLING = dict(steps=25, cfg=3.0, sampler_name="er_sde", scheduler="beta")
@@ -51,8 +52,7 @@ def request(path, data=None, content_type="application/json"):
     headers = {"Content-Type": content_type} if body is not None else {}
     try:
         with HTTP.open(Request(_url + path, data=body, headers=headers), timeout=30) as response:
-            raw = response.read()
-            return raw if path.startswith("/view?") else json.loads(raw)
+            return json.load(response)
     except HTTPError as error:
         details = error.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"图像引擎拒绝了请求：{details[:1400]}") from None
@@ -80,6 +80,7 @@ def start(report):
         _process = subprocess.Popen(
             [str(python), "-s", "-B", str(core / "main.py"), "--listen", "127.0.0.1",
              "--port", str(port), "--base-directory", str(RUNTIME),
+             "--output-directory", str(RUNTIME / "temp"),
              "--extra-model-paths-config", str(MODEL_PATHS_CONFIG), "--offline", "--disable-assets",
              "--disable-auto-launch", "--disable-all-custom-nodes"],
             cwd=core, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -158,7 +159,8 @@ def workflow(mode, prompt, width, height, seed, sources=(), *, negative_prompt=N
                     start_percent=0.0, end_percent=1.0 if editing else 0.5)
     samples = node("KSampler", model=unet, positive=positive, negative=negative, latent_image=latent,
                    seed=seed, denoise=1.0, **sampling)
-    preview = node("PreviewImage", images=node("VAEDecode", samples=samples, vae=vae))
+    preview = node("SaveImage", images=node("VAEDecode", samples=samples, vae=vae),
+                   filename_prefix=f"acme-{uuid4().hex}")
     return graph, preview[0]
 
 
@@ -227,6 +229,8 @@ def generate(data, report):
         width, height = SIZES[data.get("ratio", "square")]
     if any(type(size) is not int or not 16 <= size <= 16384 or size % 16 for size in (width, height)):
         raise ValueError("宽和高须为 16–16384 像素之间的 16 的倍数。")
+    if not MIN_AREA <= width * height <= MAX_AREA:
+        raise ValueError("图像总像素量须在 0.25–2 M 内。")
     steps = data.get("steps")
     if steps is not None and (type(steps) is not int or not 1 <= steps <= 10000):
         raise ValueError("迭代次数须为 1–10000 之间的整数。")
@@ -253,7 +257,7 @@ def generate(data, report):
         negative = data.get("negative_prompt")
         if negative is None:
             negative = f"nsfw, {NEGATIVE}" if mode == "edit" else NEGATIVE
-        prompts = {"positive": data["prompt"], "negative": negative}
+        prompts = {"positive": data["prompt"], "negative": negative, "mode": mode}
         if mode in ("text", "layout") and data.get("enhance"):
             prompt = enhance_prompt(prompt, report)
         if layout is not None:
@@ -263,10 +267,9 @@ def generate(data, report):
                                   negative_prompt=negative, steps=steps,
                                   slg=data.get("slg", True))
         result = run_workflow(graph, preview, report, "正在加载权重或生成图像…")
-        image = request("/view?" + urlencode(result["images"][0]))
+        rendered = RUNTIME / "temp" / result["images"][0]["filename"]
         out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("xb") as file:
-            file.write(image)
+        rendered.rename(out)
         return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts}
     finally:
         for source in sources:

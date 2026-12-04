@@ -170,6 +170,8 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
+    if action in ("image_generate", "generate", "studio_generate") and "pixelate" in sys.modules:
+        sys.modules["pixelate"].release_gpu()
     if action in ("image_generate", "pixelate"):
         if _model is not None:
             import gc
@@ -180,16 +182,18 @@ def dispatch(action, data, report):
             torch.cuda.empty_cache()
         if action == "pixelate":
             from image_engine import stop
-            from pixelate import generate as pixelate
-
             stop()
-            try:
-                return pixelate(data, report)
-            finally:
-                import torch
-                torch.cuda.empty_cache()
-        from image_engine import generate as generate_image
-        return generate_image(data, report)
+            from pixelate import generate as process_image
+        else:
+            from image_engine import generate as process_image
+        result = process_image(data, report)
+        from PIL import Image
+
+        out = Path(data["out"])
+        with Image.open(out) as image:
+            image.thumbnail((96, 96), Image.Resampling.LANCZOS)
+            image.save(out.with_name("thumb.png"))
+        return result
     if action == "generate":
         return generate(data, report)
     if action == "check":

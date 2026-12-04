@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { alignment, lockedSizes, maxArea, maxSide, megapixel, minArea } from './image-size';
 import { imageDragType, resultLibrary, showLibrary, type LibraryItem } from './library';
 
 function el<T extends HTMLElement>(id: string) {
@@ -10,7 +11,7 @@ type InputMode = 'edit' | 'pixelate';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
-type ImagePrompts = { positive: string; negative: string };
+type ImagePrompts = { positive: string; negative: string; mode: Exclude<Mode, 'pixelate'> };
 type ImageSource = { input: File | Preview; url: string; title: string; dimensions?: [number, number] };
 const maxReferences = 4;
 
@@ -35,11 +36,18 @@ const layout = el('layout-items');
 const boxSelection = el<HTMLSelectElement>('layout-selection');
 const board = el('layout-board');
 const status = el('image-status');
+const cancelButton = el<HTMLButtonElement>('image-cancel');
+let cancelling = false;
 const output = el<HTMLImageElement>('image-output');
 const viewer = el<HTMLDialogElement>('image-viewer');
 const viewerImage = el<HTMLImageElement>('viewer-image');
 const viewerStage = el('viewer-stage');
-const zoomButton = el<HTMLButtonElement>('viewer-zoom');
+const fitButton = el<HTMLButtonElement>('viewer-fit');
+const actualButton = el<HTMLButtonElement>('viewer-actual');
+const zoomSlider = el<HTMLInputElement>('viewer-zoom');
+const zoomLabel = el<HTMLOutputElement>('viewer-percent');
+const imageWorkbench = el('image-workbench');
+const paneButtons = document.querySelectorAll<HTMLButtonElement>('[data-image-pane]');
 const prevButton = el<HTMLButtonElement>('viewer-prev');
 const nextButton = el<HTMLButtonElement>('viewer-next');
 const openViewerButton = el<HTMLButtonElement>('open-viewer');
@@ -53,6 +61,9 @@ const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
 let mode: Mode = 'text';
 let busy = false;
+let fitted = true;
+let scale = 1;
+let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
 const sources: Record<InputMode, ImageSource[]> = { edit: [], pixelate: [] };
@@ -83,6 +94,7 @@ workspace.forEach(button => button.addEventListener('click', () => {
 }));
 
 modes.forEach(button => button.addEventListener('click', () => {
+  if (busy) return;
   const next = button.dataset.mode as Mode;
   if (next === mode) return;
   if (mode !== 'pixelate') settings[mode] = readSettings();
@@ -100,6 +112,7 @@ modes.forEach(button => button.addEventListener('click', () => {
   el('enhance-prompt-option').hidden = editing;
   el('image-run').textContent = pixelating ? '开始降采样' : '生成图像';
   message(status, '');
+  selectPane('settings');
   refreshSource();
   if (pixelating) return;
   const values = settings[next as Exclude<Mode, 'pixelate'>];
@@ -198,46 +211,54 @@ function refreshSource() {
 }
 
 function lockedRatio() {
-  if (ratio.value === 'source') return sources.edit[0]?.dimensions ?? [1, 1];
+  if (ratio.value === 'source') {
+    const [w, h] = sources.edit[0]?.dimensions ?? [1, 1];
+    const limit = maxSide / alignment;
+    return [Math.min(w, h * limit), Math.min(h, w * limit)];
+  }
   return ratio.value.split(':').map(Number);
 }
 
 function fitSize(axis: number, size: number) {
-  const [w, h] = lockedRatio();
-  const parts = [w, h];
-  if (ratio.value === 'source') {
-    const align = (value: number) => Math.min(16384, Math.max(16, Math.round(value / 16) * 16));
-    const anchor = align(Math.min(size, 16384 * parts[axis] / parts[1 - axis]));
-    return parts.map(part => align(anchor * part / parts[axis]));
-  }
-  const unit = Math.min(Math.floor(16384 / (16 * Math.max(w, h))), Math.max(1, Math.round(size / (16 * parts[axis]))));
-  return [16 * w * unit, 16 * h * unit];
+  return sizeChoices[axis].reduce((best, next) =>
+    Math.abs(next[axis] - size) < Math.abs(best[axis] - size) ? next : best);
 }
 
 function syncSizeControls() {
   const custom = ratio.value === 'custom';
-  const sourceSize = ratio.value === 'source';
-  const units = custom || sourceSize ? [1, 1] : lockedRatio();
+  const exact = !custom && ratio.value !== 'source';
+  const parts = custom ? [1, 1] : lockedRatio();
+  sizeChoices = [0, 1].map(axis => custom ? [] : lockedSizes(parts, axis, exact));
   [width, height].forEach((input, axis) => {
-    input.step = input.min = String(16 * units[axis]);
+    const sizes = sizeChoices[axis];
+    input.min = String(exact ? sizes[0][axis] : alignment);
+    input.max = String(exact ? sizes.at(-1)![axis] : maxSide);
+    input.step = String(alignment * (exact ? parts[axis] : 1));
   });
-  el('image-size-hint').textContent = custom ? '宽高可独立调整，须为 16 px 的倍数。'
-    : sourceSize ? '宽高按图 1 联动，尺寸对齐到 16 px。' : '画幅已锁定，修改宽或高会联动。';
 }
 
 function applyRatio() {
   syncSizeControls();
   if (ratio.value !== 'custom') {
     const [w, h] = lockedRatio();
-    [width.valueAsNumber, height.valueAsNumber] = fitSize(0, 1024 * Math.sqrt(w / h));
+    [width.valueAsNumber, height.valueAsNumber] = fitSize(0, Math.sqrt(megapixel * w / h));
   }
   updateCanvasSize();
 }
 
 function updateCanvasSize() {
-  if (!width.validity.valid || !height.validity.valid) return;
   const w = width.valueAsNumber;
   const h = height.valueAsNumber;
+  const area = w * h;
+  const range = '0.25–2 M';
+  const outOfRange = Number.isFinite(area) && (area < minArea || area > maxArea);
+  height.setCustomValidity(outOfRange ? '图像总像素量须在 0.25–2 M 内。' : '');
+  const how = ratio.value === 'custom' ? '宽高按 16 px 调整'
+    : ratio.value === 'source' ? '跟随图 1，宽高对齐 16 px' : '画幅锁定，宽高联动';
+  message(el('image-size-hint'), Number.isFinite(area)
+    ? `${(area / megapixel).toFixed(2)} M · ${outOfRange ? `超出 ${range} 范围` : `${how} · ${range}`}`
+    : `${how} · ${range}`, outOfRange);
+  if (!width.validity.valid || !height.validity.valid) return;
   let a = w, b = h;
   while (b) [a, b] = [b, a % b];
   customRatio.textContent = `自定义 · ${w / a}:${h / a}`;
@@ -249,10 +270,15 @@ ratio.addEventListener('change', applyRatio);
 [width, height].forEach((input, axis, dimensions) => {
   function resize(commit: boolean) {
     const value = input.valueAsNumber;
-    if (ratio.value !== 'custom' && Number.isFinite(value) && value > 0) {
+    if (ratio.value !== 'custom' && Number.isFinite(value)) {
       const size = fitSize(axis, value);
       dimensions[1 - axis].valueAsNumber = size[1 - axis];
       if (commit) input.valueAsNumber = size[axis];
+      else if (value !== size[axis]) {
+        updateCanvasSize();
+        message(el('image-size-hint'), `将对齐到 ${size[0]} × ${size[1]} · ${(size[0] * size[1] / megapixel).toFixed(2)} M`);
+        return;
+      }
     }
     updateCanvasSize();
   }
@@ -456,11 +482,35 @@ function showPreview(item: Preview | undefined) {
   if (viewer.open) updateViewer(item);
 }
 
-function setActualSize(actualSize: boolean) {
-  viewerStage.classList.toggle('actual-size', actualSize);
-  zoomButton.setAttribute('aria-pressed', String(actualSize));
-  zoomButton.textContent = actualSize ? '适合窗口' : '100%';
-  viewerStage.scrollTo(0, 0);
+function selectPane(pane: string) {
+  imageWorkbench.dataset.pane = pane;
+  paneButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.imagePane === pane)));
+}
+
+paneButtons.forEach(button => button.addEventListener('click', () => selectPane(button.dataset.imagePane!)));
+el('image-library').addEventListener('click', event => {
+  if ((event.target as HTMLElement).closest('[data-result]')) selectPane('preview');
+});
+
+function setZoom(next: number | 'fit', anchorX = viewerStage.clientWidth / 2, anchorY = viewerStage.clientHeight / 2) {
+  if (!preview || !viewer.open) return;
+  const { width, height } = preview;
+  const before = viewerImage.getBoundingClientRect();
+  const stage = viewerStage.getBoundingClientRect();
+  const x = before.width ? (stage.left + anchorX - before.left) / before.width : 0.5;
+  const y = before.height ? (stage.top + anchorY - before.top) / before.height : 0.5;
+  fitted = next === 'fit';
+  viewerStage.classList.toggle('fitted', fitted);
+  scale = next === 'fit'
+    ? Math.min(8, viewerStage.clientWidth / width, viewerStage.clientHeight / height)
+    : Math.max(0.01, Math.min(8, next));
+  viewerImage.style.width = `${width * scale}px`;
+  viewerImage.style.height = `${height * scale}px`;
+  zoomSlider.valueAsNumber = Math.round(scale * 100);
+  zoomLabel.value = `${(scale * 100).toFixed(scale < 0.1 ? 1 : 0)}%`;
+  fitButton.setAttribute('aria-pressed', String(fitted));
+  viewerStage.scrollTo(x * width * scale - anchorX, y * height * scale - anchorY);
+  viewerStage.classList.toggle('pannable', viewerStage.scrollWidth > viewerStage.clientWidth || viewerStage.scrollHeight > viewerStage.clientHeight);
 }
 
 function updateViewer(item: Preview) {
@@ -470,14 +520,14 @@ function updateViewer(item: Preview) {
   el('viewer-size').textContent = `${item.width} × ${item.height}`;
   prevButton.disabled = !library.hasNeighbor(-1);
   nextButton.disabled = !library.hasNeighbor(1);
-  viewerStage.scrollTo(0, 0);
+  setZoom(fitted ? 'fit' : scale);
 }
 
 function openViewer() {
   if (!preview || viewer.open) return;
-  setActualSize(false);
-  updateViewer(preview);
+  fitted = true;
   viewer.showModal();
+  updateViewer(preview);
 }
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
@@ -499,11 +549,11 @@ const library = resultLibrary('png', el('image-library'), (item: Preview) =>
 
 const editMode = document.querySelector<HTMLButtonElement>('[data-mode="edit"]')!;
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
-const textMode = document.querySelector<HTMLButtonElement>('[data-mode="text"]')!;
 
 function useResult(targetMode: InputMode, item: Preview) {
   (targetMode === 'edit' ? editMode : pixelMode).click();
   addSources(targetMode, [item]);
+  selectPane('settings');
 }
 
 function acceptResultDrop(target: HTMLElement, targetMode: () => InputMode | undefined) {
@@ -538,13 +588,30 @@ output.addEventListener('dblclick', openViewer);
 el('viewer-close').addEventListener('click', () => viewer.close());
 prevButton.addEventListener('click', () => library.move(-1));
 nextButton.addEventListener('click', () => library.move(1));
-zoomButton.addEventListener('click', () => setActualSize(!viewerStage.classList.contains('actual-size')));
+fitButton.addEventListener('click', () => setZoom('fit'));
+actualButton.addEventListener('click', () => setZoom(1));
+zoomSlider.addEventListener('input', () => setZoom(zoomSlider.valueAsNumber / 100));
+viewerStage.addEventListener('wheel', event => {
+  event.preventDefault();
+  const stage = viewerStage.getBoundingClientRect();
+  setZoom(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15), event.clientX - stage.left, event.clientY - stage.top);
+}, { passive: false });
+new ResizeObserver(() => { if (fitted) setZoom('fit'); }).observe(viewerStage);
+
+let pan: { id: number; x: number; y: number } | undefined;
+viewerStage.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !viewerStage.classList.contains('pannable')) return;
+  pan = { id: event.pointerId, x: event.clientX + viewerStage.scrollLeft, y: event.clientY + viewerStage.scrollTop };
+  viewerStage.setPointerCapture(event.pointerId);
+});
+viewerStage.addEventListener('pointermove', event => {
+  if (pan?.id === event.pointerId) viewerStage.scrollTo(pan.x - event.clientX, pan.y - event.clientY);
+});
+viewerStage.addEventListener('lostpointercapture', () => { pan = undefined; });
 viewer.addEventListener('keydown', event => {
-  if (viewerStage.classList.contains('actual-size')) return;
-  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    event.preventDefault();
-    library.move(event.key === 'ArrowLeft' ? -1 : 1);
-  }
+  if (event.target === zoomSlider || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  library.move(event.key === 'ArrowLeft' ? -1 : 1);
 });
 
 editButton.addEventListener('click', () => {
@@ -579,7 +646,9 @@ reusePromptsButton.addEventListener('click', async () => {
   try {
     const saved = await invoke<ImagePrompts>('image_prompts', { id: item.id });
     if (busy || preview !== item) return;
-    if (mode === 'pixelate') textMode.click();
+    const target = Array.from(modes).find(button => button.dataset.mode === saved.mode);
+    target?.click();
+    selectPane('settings');
     prompt.value = saved.positive;
     negative.value = saved.negative;
     prompt.focus();
@@ -591,10 +660,29 @@ reusePromptsButton.addEventListener('click', async () => {
   }
 });
 
+cancelButton.addEventListener('click', async () => {
+  if (cancelling || cancelButton.disabled) return;
+  cancelButton.disabled = true;
+  cancelling = true;
+  message(status, '正在取消…');
+  try {
+    await invoke('cancel_image');
+  } catch (error) {
+    cancelling = false;
+    if (busy) {
+      message(status, String(error), true);
+      cancelButton.disabled = false;
+    }
+  }
+});
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
   setBusy(true);
+  cancelling = false;
+  cancelButton.hidden = false;
+  selectPane('settings');
   message(status, '正在准备…');
   try {
     if (mode === 'edit' && !sources.edit.length) {
@@ -611,7 +699,11 @@ form.addEventListener('submit', async event => {
       applyRatio();
     }
     const progress = new Channel<string>();
-    progress.onmessage = stage => message(status, stage);
+    progress.onmessage = stage => {
+      if (!busy || cancelling) return;
+      cancelButton.disabled = false;
+      message(status, stage);
+    };
     let data;
     if (mode === 'pixelate') {
       const input = pixel.input;
@@ -626,11 +718,13 @@ form.addEventListener('submit', async event => {
         boxes: mode === 'layout' ? boxes() : undefined, references };
     }
     library.add(await invoke<Preview>('generate_image', { data, progress }));
+    selectPane('preview');
     message(status, '');
   } catch (error) {
-    message(status, String(error), true);
+    message(status, cancelling ? '任务已取消。' : String(error), !cancelling);
   } finally {
     setBusy(false);
+    cancelButton.hidden = true;
   }
 });
 
