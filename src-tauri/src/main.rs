@@ -68,8 +68,9 @@ struct Studio {
 async fn generate(
     app: AppHandle,
     prompt: String,
+    negative_prompt: String,
     duration: f64,
-    seed: Option<u32>,
+    steps: u32,
     progress: Channel<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -81,7 +82,7 @@ async fn generate(
             studio.engine = Some(Engine::start(&studio.root)?);
         }
         let request = json!({
-            "prompt": prompt, "duration": duration, "seed": seed.map_or(-1, i64::from), "out": path
+            "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "out": path
         });
         let reply = match studio.engine.as_mut().unwrap().request(request, progress) {
             Ok(reply) => reply,

@@ -9,7 +9,7 @@
     <header class="topbar">
       <div class="frame toolbar">
         <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 19h4l3-8 4 13 4-16 3 11h4"/></svg>BIRD <span>AUDIO</span></div>
-        <span class="badge"><i></i>Stable Audio 3 · Small SFX</span>
+        <span class="badge"><i></i>MOSS SoundEffect v2.0</span>
       </div>
     </header>
     <main class="frame">
@@ -22,23 +22,27 @@
         <div class="section-heading"><h2>生成音效</h2></div>
         <label for="prompt">声音描述</label>
         <textarea id="prompt" rows="3" aria-describedby="prompt-hint" spellcheck="false" required placeholder="One crisp wooden latch click as a door shuts, close mic, dry and short."></textarea>
-        <p id="prompt-hint" class="hint">建议用英文：先写声源，再写动作或节奏，最后补上距离、空间和尾音。</p>
+        <p id="prompt-hint" class="hint">中英文均可：先写声源，再写动作或节奏，最后补上距离、空间和尾音。</p>
         <div class="examples" aria-label="提示词示例"><span>填入示例</span>
           <button type="button" data-example="click">界面点击</button>
           <button type="button" data-example="steps">砂石脚步</button>
           <button type="button" data-example="impact">木箱撞击</button>
           <button type="button" data-example="rain">窗外细雨</button>
         </div>
+        <div class="negative-field">
+          <label for="negative-prompt">负面提示词 <small>可选</small></label>
+          <input id="negative-prompt" type="text" spellcheck="false" placeholder="例如：背景音乐、人声、风噪">
+        </div>
         <div class="form-footer">
-          <div class="field"><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="120" step="any" value="2" required><span>秒</span></div></div>
-          <div class="field"><label for="seed">种子 <small>可选</small></label><input id="seed" type="number" min="0" max="4294967295" step="1" placeholder="留空随机"></div>
+          <div class="field"><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
+          <div class="field"><label for="steps">采样步数 <small>50–150</small></label><input id="steps" type="number" min="50" max="150" step="1" value="100" required></div>
           <button id="run" class="primary" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 15v6m-3-3h6"/></svg><span>生成音效</span></button>
         </div>
         <p id="status" class="status" role="status"></p>
       </form>
 
       <section class="card preview" aria-labelledby="preview-heading">
-        <div class="section-heading"><h2 id="preview-heading">试听与导出</h2><span class="format">WAV · 44.1 kHz · 立体声</span></div>
+        <div class="section-heading"><h2 id="preview-heading">试听与导出</h2><span class="format">WAV · 48 kHz · 单声道</span></div>
         <div class="wave">
           <svg id="waveform" viewBox="0 0 800 84" preserveAspectRatio="none" aria-hidden="true"><path d="M0 42h800"/></svg>
           <span id="empty">还没有音效，先生成一段试试</span>
@@ -47,7 +51,6 @@
         <div class="preview-footer">
           <button id="play" type="button" disabled>▶ <span>试听</span></button>
           <span class="time" id="time">0:00.0 / —</span>
-          <span class="seed-value" id="used-seed"></span>
           <button class="outline" id="open-export" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg>导出 WAV</button>
         </div>
         <p id="result" class="status" role="status"></p>

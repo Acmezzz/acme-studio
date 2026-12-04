@@ -8,28 +8,16 @@ set "PIP_DISABLE_PIP_VERSION_CHECK=1"
 
 if not exist "%APP_PYTHON%" (
   "%BASE_PYTHON%" -m venv --system-site-packages .venv
-  if errorlevel 1 goto fail
+  if errorlevel 1 exit /b 1
 )
-if not exist ".venv\bird-audio-ready-v1" (
-  "%APP_PYTHON%" -m pip install -r src\requirements.txt
-  if errorlevel 1 goto fail
-  "%APP_PYTHON%" -m pip install --no-deps --index-url https://download.pytorch.org/whl/cu130 torchaudio==2.11.0+cu130
-  if errorlevel 1 goto fail
-  if not exist ".venv\upstream\.git" (
-    git clone --quiet --revision=4007b6f2987bcb760626c2b4ae3e3541753984e9 --filter=blob:none --no-checkout https://github.com/Stability-AI/stable-audio-3.git ".venv\upstream"
-    if errorlevel 1 goto fail
-  )
-  git -C ".venv\upstream" sparse-checkout set --no-cone /stable_audio_3/ /pyproject.toml /README.md /LICENSE
-  if errorlevel 1 goto fail
-  git -C ".venv\upstream" checkout --quiet --detach HEAD
-  if errorlevel 1 goto fail
-  "%APP_PYTHON%" -m pip install --no-deps ".venv\upstream"
-  if errorlevel 1 goto fail
-  type nul > ".venv\bird-audio-ready-v1"
+if not exist ".venv\bird-audio-moss-v1" (
+  rem Reuse Torch and TorchAudio from the existing environment.
+  "%APP_PYTHON%" -c "from importlib.metadata import version; version('torch'); version('torchaudio')"
+  if errorlevel 1 exit /b 1
+  "%APP_PYTHON%" -m pip install --progress-bar off descript-audiotools==0.7.2 ftfy==6.3.1 imageio==2.37.3 einops==0.8.2 soundfile
+  if errorlevel 1 exit /b 1
+  rem The official sources can be imported under the existing Python 3.10.
+  "%APP_PYTHON%" -m pip install --no-deps --ignore-requires-python "git+https://github.com/OpenMOSS/MOSS-TTS.git@6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0#subdirectory=moss_soundeffect_v2"
+  if errorlevel 1 exit /b 1
+  type nul > ".venv\bird-audio-moss-v1"
 )
-exit /b 0
-
-:fail
-echo BIRD AUDIO could not start. See the error above.
-pause
-exit /b 1

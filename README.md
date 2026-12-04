@@ -1,10 +1,10 @@
 # BIRD Audio
 
-双击 **BIRD Audio.exe**，在同一个窗口描述音效、设置时长并生成。种子可以留空；填回应的种子可用相同描述和时长重现一轮生成。试听满意后点「导出 WAV」，只填文件名，文件保存在工作台的 `Outputs` 文件夹。同名文件不会覆盖。未导出的预览会随程序关闭清理。
+双击 **BIRD Audio.exe**，在同一个窗口描述音效、填写可选的负面提示词、设置时长和采样步数，然后生成。试听满意后点「导出 WAV」，只填文件名，文件保存在工作台的 `Outputs` 文件夹。同名文件不会覆盖。未导出的预览会随程序关闭清理。
 
-提示词建议用英文，写具体的 **声源 → 动作或节奏 → 录音距离、空间和尾音**。例如 `One short wooden door latch click, close mic, dry, quick decay.`。此工具使用 Small SFX 权重，不需要加类别标签。描述想听到的声音；桌面端没有负面提示词输入框。写法改编自 [Stability AI 提示词指南](https://stability.ai/guides/stable-audio-3-prompt-guide)。
+提示词支持中文或英文。写具体的 **声源 → 动作或节奏 → 录音距离、空间和尾音**，例如「近距离录下木门锁扣合上的一声清脆咔哒，尾音很短」。负面提示词可以写「背景音乐、人声」。
 
-桌面版固定用 CUDA / FP16，沿用 Small SFX 的 8 步采样和 CFG 1，默认输出 44.1 kHz、立体声、16 位 PCM WAV。首次生成需要加载本地模型，之后复用。
+桌面版调用 [MOSS SoundEffect v2.0 官方管线](https://github.com/OpenMOSS/MOSS-TTS/tree/main/moss_soundeffect_v2)。时长 0.1–30 秒，默认 10 秒；采样步数 50–150，默认 100。其余生成设置沿用官方默认值（CUDA / BF16、CFG 4、sigma shift 5、种子 0）。输出为 48 kHz 单声道、16 位 PCM WAV。首次生成加载本地模型，之后复用。官方管线对固定长度做采样后再按时长裁切，填短时长未必会缩短等待时间。
 
 ## 给 AI 或脚本调用
 
@@ -12,14 +12,14 @@
 
 ```powershell
 & '.\BIRD Audio CLI.exe' schema
-& '.\BIRD Audio CLI.exe' generate --prompt 'One crisp wooden latch click as a door shuts, close mic, dry and short.' --duration 0.8 --seed 42 --out '.\Outputs\door-latch.wav'
-& '.\BIRD Audio CLI.exe' check '.\Outputs\door-latch.wav' --expect-duration 0.8 --expect-rate 44100 --expect-channels 2 --max-trailing-silence 0.2 --waveform
+& '.\BIRD Audio CLI.exe' generate --prompt 'One crisp wooden latch click as a door shuts, close mic, dry and short.' --negative-prompt 'music, speech' --duration 0.8 --steps 100 --out '.\Outputs\door-latch.wav'
+& '.\BIRD Audio CLI.exe' check '.\Outputs\door-latch.wav' --expect-duration 0.8 --expect-rate 48000 --expect-channels 1 --max-trailing-silence 0.2 --waveform
 ```
 
-CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标。批量、参考音频、局部重做或续写可通过 `generate --request .\job.json` 调用，参数见 `schema`。`check` 检查时长、格式、峰值、满幅采样、首尾静音和循环接缝差；退出码 0 为通过、2 为指标未通过、1 为错误。实际声音是否合适仍需试听。
+CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标。可以用 `--seed` 指定种子，或用 `generate --request .\job.json` 的 `count` 字段批量生成，参数见 `schema`。`check` 检查时长、格式、峰值、满幅采样、首尾静音和循环接缝差；退出码 0 为通过、2 为指标未通过、1 为错误。实际声音是否合适仍需试听。
 
 ## 环境与构建
 
-EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv`、`src`，以及上一级的 `stabilityai--stable-audio-3-small-sfx` 模型目录。恢复 Python 环境运行 `src\setup.cmd`（使用 `D:\AI\Anaconda\envs\pytorch\python.exe`）。
+EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv`、`src`，以及上一级的 `MOSS-SoundEffect-v2.0` 模型目录。运行 `src\setup.cmd` 可补齐 MOSS 所需的依赖。它复用 `D:\AI\Anaconda\envs\pytorch` 的 PyTorch 和工作台已有的 TorchAudio。
 
 重新构建：安装 Node.js、Rust 和带 C++ 工具的 Visual Studio Build Tools，再运行 `src\build.ps1`。它会在工作台目录生成桌面 EXE 和 CLI EXE。

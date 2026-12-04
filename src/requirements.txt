@@ -1,5 +1,0 @@
-einops==0.8.2
-einops-exts==0.0.4
-packaging==26.4
-sentencepiece==0.2.3
-soundfile==0.14.0

@@ -37,9 +37,10 @@ input:not([type=range]) { height: 41px; padding: 0 11px; }
 button { border: 1px solid #354543; background: #1c2928; border-radius: 8px; padding: 0 12px; min-height: 38px; }
 button:hover:not(:disabled) { background: #293c37; border-color: #51746a; }
 .examples button { min-height: 27px; padding: 2px 9px; border-radius: 20px; color: #c6d7d0; }
+.negative-field { margin-top: 15px; }
 .form-footer { align-items: end; gap: 12px; padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--line); }
 .field { width: 148px; min-width: 0; }
-.field small { color: var(--muted); font-weight: 400; margin-left: 2px; }
+label small { color: var(--muted); font-weight: 400; margin-left: 2px; }
 .unit { position: relative; }
 .unit input:not([type=range]) { padding-right: 48px; }
 .unit span { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; font-size: 13px; }
@@ -58,7 +59,7 @@ button:hover:not(:disabled) { background: #293c37; border-color: #51746a; }
 #seek { position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 #seek:disabled { cursor: default; }
 .preview-footer { gap: 12px; margin-top: 12px; }
-.time, .seed-value { font: 12px Consolas, "Microsoft YaHei UI", monospace; color: #adbfba; white-space: nowrap; }
+.time { font: 12px Consolas, "Microsoft YaHei UI", monospace; color: #adbfba; white-space: nowrap; }
 #play { min-width: 79px; white-space: nowrap; }
 .outline { color: #b2eed6; }
 .status { color: #b6d9cb; font-size: 13px; margin-top: 10px; overflow-wrap: anywhere; }

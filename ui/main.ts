@@ -7,8 +7,9 @@ function el<T extends HTMLElement>(id: string) {
 
 const form = el<HTMLFormElement>('generate');
 const prompt = el<HTMLTextAreaElement>('prompt');
+const negativePrompt = el<HTMLInputElement>('negative-prompt');
 const duration = el<HTMLInputElement>('duration');
-const seed = el<HTMLInputElement>('seed');
+const steps = el<HTMLInputElement>('steps');
 const run = el<HTMLButtonElement>('run');
 const status = el('status');
 const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button');
@@ -24,7 +25,7 @@ const exportError = el('export-error');
 const svg = document.querySelector('#waveform')!;
 
 type Preview = {
-  path: string; duration: number; seed: number; waveform: number[];
+  path: string; duration: number; waveform: number[];
   clipped_frames: number; issues: string[];
 };
 
@@ -83,8 +84,7 @@ function showPreview(preview: Preview) {
   });
   svg.replaceChildren(...bars);
   el('empty').hidden = true;
-  el('used-seed').textContent = '种子 ' + preview.seed;
-  filename.value = 'sfx-' + preview.seed;
+  filename.value = 'sfx-' + Date.now();
   audio.src = convertFileSrc(preview.path);
   updatePlayback();
   if (preview.clipped_frames) {
@@ -113,12 +113,11 @@ form.addEventListener('submit', async event => {
   message(status, '正在准备生成…');
   run.querySelector('span')!.textContent = '生成中…';
   const progress = new Channel<string>();
-  progress.onmessage = stage => {
-    message(status, stage.includes('加载模型') ? '正在加载本地模型…' : '正在生成音效…');
-  };
+  progress.onmessage = stage => message(status, stage);
   try {
     const preview = await invoke<Preview>('generate', {
-      prompt: text, duration: duration.valueAsNumber, seed: seed.value ? seed.valueAsNumber : null, progress,
+      prompt: text, negativePrompt: negativePrompt.value.trim(),
+      duration: duration.valueAsNumber, steps: steps.valueAsNumber, progress,
     });
     showPreview(preview);
     message(status, '');
