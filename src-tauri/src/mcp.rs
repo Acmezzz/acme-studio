@@ -33,6 +33,23 @@ fn local_source(studio: &Studio, args: &Value, kind: &str) -> Result<PathBuf, St
     Ok(path.to_owned())
 }
 
+fn image_arguments(args: &mut Value, default_mode: &str) -> Result<(), String> {
+    text(args, "prompt")?;
+    if args["mode"].is_null() {
+        args["mode"] = json!(default_mode);
+    }
+    if !matches!(args["mode"].as_str(), Some("text" | "layout")) {
+        return Err("mode must be text or layout.".into());
+    }
+    if args["width"].is_null() && !args["height"].is_null() {
+        args["width"] = json!(1024);
+    }
+    if args["height"].is_null() && !args["width"].is_null() {
+        args["height"] = json!(1024);
+    }
+    Ok(())
+}
+
 fn batch(mut args: Value, cancelled: &AtomicBool, mut generate: impl FnMut(Value) -> Result<Value, String>) -> Result<Value, String> {
     let count = number(&args, "count", 1, 1, 16)?;
     let seed = number(&args, "seed", 0, 0, u32::MAX.into())? as u32;
@@ -64,20 +81,23 @@ fn call(studio: &Studio, tool: &str, mut args: Value, cancelled: &AtomicBool, mu
             batch(args, cancelled, |data| save_sound(studio, data, &mut progress))?
         }
         "generate_image" => {
-            text(&args, "prompt")?;
-            if args["mode"].is_null() {
-                args["mode"] = json!("text");
-            }
-            if !matches!(args["mode"].as_str(), Some("text" | "layout")) {
-                return Err("mode must be text or layout.".into());
-            }
-            if args["width"].is_null() && !args["height"].is_null() {
-                args["width"] = json!(1024);
-            }
-            if args["height"].is_null() && !args["width"].is_null() {
-                args["height"] = json!(1024);
-            }
+            image_arguments(&mut args, "text")?;
             batch(args, cancelled, |data| save_image(studio, data, false, &mut progress))?
+        }
+        "preview_layout" => {
+            let path = local_source(studio, &args, "png")?;
+            if let Some(generation) = args.get_mut("generation") {
+                image_arguments(generation, "layout")?;
+                if generation["mode"] != "layout" {
+                    return Err("A layout preview requires mode: layout.".into());
+                }
+            }
+            args["path"] = json!(path);
+            let mut preview = studio.request("preview_layout", args, progress)?;
+            let encoded = preview.as_object_mut().and_then(|value| value.remove("png_base64"))
+                .ok_or("Missing layout preview image.")?;
+            image = Some(serde_json::from_value(encoded).map_err(|e| e.to_string())?);
+            preview
         }
         "pixelate_image" => {
             let source = local_source(studio, &args, "png")?;
@@ -168,7 +188,14 @@ fn tool_result(result: Result<(Value, Option<String>), String>) -> Value {
 
 pub(crate) fn serve(studio: Studio) -> io::Result<()> {
     let studio = Arc::new(studio);
-    let tools: Value = serde_json::from_str(include_str!("mcp-tools.json"))?;
+    let mut tools: Vec<Value> = serde_json::from_str(include_str!("mcp-tools.json"))?;
+    // Keep preview and generation on the same input schema.
+    let mut generation = tools.iter().find(|tool| tool["name"] == "generate_image")
+        .expect("generate_image schema").get("inputSchema").unwrap().clone();
+    generation["required"] = json!(["prompt", "boxes"]);
+    generation["properties"]["mode"] = json!({ "const":"layout", "default":"layout" });
+    tools.iter_mut().find(|tool| tool["name"] == "preview_layout").expect("preview_layout schema")
+        ["inputSchema"]["properties"]["generation"] = generation;
     let active = Arc::new(Mutex::new(None::<(Value, Arc<AtomicBool>)>));
     for line in io::stdin().lock().lines() {
         let line = line?;
@@ -200,7 +227,7 @@ pub(crate) fn serve(studio: Studio) -> io::Result<()> {
                 };
                 reply(id, json!({ "protocolVersion": protocol, "capabilities": { "tools": {} },
                     "serverInfo": { "name": "acme-studio", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Acme Studio produces local game assets. Generated assets appear in the desktop library. Release the MCP engine when switching to desktop generation." }))?;
+                    "instructions": "Acme Studio produces local game assets. To recreate a reference with layout generation, use preview_layout to view the image when needed, then draft a prompt and tight boxes around the main visual anchors. Use preview_layout with generation to inspect the numbered overlay. Adjust and preview again if position, scale or cropping is wrong. Pass the returned generation object to generate_image. Use inspect_asset to compare the result with the reference. Generated assets appear in the desktop library. Release the MCP engine when switching to desktop generation." }))?;
             }
             Some("ping") => reply(id, json!({}))?,
             Some("tools/list") => reply(id, json!({ "tools": tools }))?,

@@ -33,17 +33,24 @@ Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文�
 }
 ```
 
+在 Windows 上也可以用 Codex CLI 注册。把下方路径替换为实际的 EXE 路径，然后用 `codex mcp get acme-studio` 确认配置。
+
+```powershell
+codex mcp add acme-studio -- "C:\Tools\Acme Studio\Acme Studio.exe" --mcp
+```
+
 | 工具 | 用途 |
 | --- | --- |
 | `generate_sound` | 生成 1–16 个音效，可指定时长、步数、负向提示词和种子。 |
 | `generate_image` | 批量文生图或版式生图。版式框用画布百分比表示。 |
+| `preview_layout` | 查看本地参考图或图库成品，在原图上预览编号版式框。 |
 | `pixelate_image` | 4× 降采样，可开关清晰度优化和最邻近放大。 |
 | `list_assets` / `inspect_asset` | 分页读取成品。检查 PNG 时会随结果返回图像。 |
 | `check_audio` | 量化检查音效时长、采样率、满幅、静音和循环接缝。 |
 | `export_asset` / `delete_asset` | 按成品 ID 导出或删除。删除需要 `confirm: true`。 |
 | `release_engine` | 释放当前 MCP 会话的模型显存。 |
 
-需要从参考图写提示词时，让支持视觉的 Agent 分析图片。Agent 可用 `inspect_asset` 查看图像成品，再把写好的提示词和版式框交给 `generate_image`。
+复刻参考图时，让支持视觉的 Agent 先用 `preview_layout` 读取参考图（本地绝对路径 `path` 或图库成品 `id`），结合原图比例起草提示词和版式框。再用同一来源调用 `preview_layout`，在 `generation` 中传入准备生图的参数。返回的图片有按数组顺序编号的叠框，预览只用 CPU。检查主体位置、占比和裁切，必要时改框重看，确认后把返回的 `generation` 原样传给 `generate_image`。用 `inspect_asset` 打开成图，与参考图核对。版式框是位置提示，模型仍可能放大、移动或重复元素。
 
 成品与桌面共用同一个库，切回桌面窗口时刷新。两次生成之间会保留模型。切换桌面和 MCP 之前，先在当前会话释放显存。桌面对应按钮在顶栏。MCP 客户端发起生成时，可按本机速度提高工具超时。
 

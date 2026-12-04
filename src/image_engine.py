@@ -123,6 +123,18 @@ def layout_prompt(prompt, boxes, width, height):
             "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"}
 
 
+def image_size(data):
+    if "width" in data or "height" in data:
+        width, height = data.get("width"), data.get("height")
+    else:
+        width, height = SIZES[data.get("ratio", "square")]
+    if any(type(size) is not int or not 16 <= size <= 16384 or size % 16 for size in (width, height)):
+        raise ValueError("宽和高须为 16–16384 像素之间的 16 的倍数。")
+    if not MIN_AREA <= width * height <= MAX_AREA:
+        raise ValueError("图像总像素量须在 0.25–2 M 内。")
+    return width, height
+
+
 def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, slg=True):
     graph = {}
 
@@ -196,14 +208,7 @@ def generate(data, report):
     prompt = data["prompt"].strip()
     if not prompt:
         raise ValueError("请填写图像描述。")
-    if "width" in data or "height" in data:
-        width, height = data.get("width"), data.get("height")
-    else:
-        width, height = SIZES[data.get("ratio", "square")]
-    if any(type(size) is not int or not 16 <= size <= 16384 or size % 16 for size in (width, height)):
-        raise ValueError("宽和高须为 16–16384 像素之间的 16 的倍数。")
-    if not MIN_AREA <= width * height <= MAX_AREA:
-        raise ValueError("图像总像素量须在 0.25–2 M 内。")
+    width, height = image_size(data)
     steps = data.get("steps")
     if steps is not None and (type(steps) is not int or not 1 <= steps <= 10000):
         raise ValueError("迭代次数须为 1–10000 之间的整数。")

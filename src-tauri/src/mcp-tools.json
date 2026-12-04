@@ -49,7 +49,7 @@
   },
   {
     "name": "generate_image",
-    "description": "Generate images or layout images in the image library. Width and height are multiples of 16 and 0.25–2 Mi pixels together. Layout coordinates are percentages of the canvas.",
+    "description": "Generate images or layout images in the library. For reference-based layouts, review the overlay from preview_layout first and pass its returned generation object here. Width and height are multiples of 16 and total 0.25–2 Mi pixels. Layout boxes use canvas percentages from the top-left.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -157,6 +157,30 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "preview_layout",
+    "description": "Open a local reference image or library PNG for visual analysis. Pass only path or id to see the reference and its dimensions. Then also pass generation with a prompt and layout boxes to see a numbered overlay without loading a model. Review position, scale and cropping before passing the returned generation object to generate_image.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path to a local reference image, instead of id."
+        },
+        "id": {
+          "type": "string",
+          "description": "PNG library ID, instead of path."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
       "openWorldHint": false
     }
   },

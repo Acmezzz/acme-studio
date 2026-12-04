@@ -171,6 +171,10 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
+    if action == "preview_layout":
+        from layout_preview import preview_layout
+
+        return preview_layout(data)
     if action in ("image_generate", "generate", "studio_generate") and "pixelate" in sys.modules:
         sys.modules["pixelate"].release_gpu()
     if action in ("image_generate", "pixelate"):
