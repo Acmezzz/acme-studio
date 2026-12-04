@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
     sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
@@ -58,11 +59,100 @@ impl Engine {
 
 struct Studio {
     root: PathBuf,
-    temp: Option<tempfile::TempDir>,
-    engine: Option<Engine>,
-    latest: Option<PathBuf>,
-    latest_image: Option<PathBuf>,
-    sequence: u64,
+    engine: Mutex<Option<Engine>>,
+}
+
+impl Studio {
+    fn request(&self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
+        let mut engine = self.engine.lock().map_err(|e| e.to_string())?;
+        if engine.is_none() {
+            *engine = Some(Engine::start(&self.root)?);
+        }
+        match engine.as_mut().unwrap().request(action, data, progress) {
+            Ok(reply) if reply["ok"] == true => Ok(reply),
+            Ok(reply) => Err(reply["error"].as_str().unwrap_or("生成失败。").into()),
+            Err(error) => {
+                engine.take();
+                Err(error)
+            }
+        }
+    }
+}
+
+fn collection(root: &Path, kind: &str) -> Result<PathBuf, String> {
+    match kind {
+        "png" | "wav" => Ok(root.join("Library").join(kind)),
+        _ => Err("未知成品类型。".into()),
+    }
+}
+
+fn media_path(entry: &Path, kind: &str) -> PathBuf {
+    entry.join(format!("result.{kind}"))
+}
+
+fn library_file(root: &Path, kind: &str, id: &str) -> Result<PathBuf, String> {
+    let suffix = id.strip_prefix("item-").ok_or("成品编号无效。")?;
+    if suffix.len() != 12 || !suffix.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("成品编号无效。".into());
+    }
+    Ok(media_path(&collection(root, kind)?.join(id), kind))
+}
+
+fn new_entry(root: &Path, kind: &str) -> Result<tempfile::TempDir, String> {
+    let folder = collection(root, kind)?;
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    tempfile::Builder::new().prefix("item-").rand_bytes(12).tempdir_in(folder).map_err(|e| e.to_string())
+}
+
+fn record_entry(app: &AppHandle, entry: tempfile::TempDir, kind: &str, title: &str, mut result: Value) -> Result<Value, String> {
+    let path = media_path(entry.path(), kind);
+    app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
+    persist_entry(entry, title, &mut result)?;
+    result["path"] = json!(path);
+    Ok(result)
+}
+
+fn persist_entry(entry: tempfile::TempDir, title: &str, result: &mut Value) -> Result<(), String> {
+    result.as_object_mut().unwrap().remove("path");
+    result["id"] = json!(entry.path().file_name().unwrap().to_string_lossy());
+    result["title"] = json!(title.trim().chars().take(100).collect::<String>());
+    result["created_at"] = json!(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
+    let metadata = serde_json::to_vec(&result).map_err(|e| e.to_string())?;
+    fs::write(entry.path().join("result.json"), metadata).map_err(|e| e.to_string())?;
+    let _ = entry.keep();
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_results(app: AppHandle, kind: String) -> Result<Vec<Value>, String> {
+    let studio = app.state::<Studio>();
+    let results = read_results(&studio.root, &kind)?;
+    for item in &results {
+        app.asset_protocol_scope().allow_file(Path::new(item["path"].as_str().unwrap())).map_err(|e| e.to_string())?;
+    }
+    Ok(results)
+}
+
+fn read_results(root: &Path, kind: &str) -> Result<Vec<Value>, String> {
+    let folder = collection(root, kind)?;
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut results = Vec::new();
+    for entry in entries.flatten() {
+        let path = media_path(&entry.path(), kind);
+        let Ok(data) = fs::read(entry.path().join("result.json")) else { continue };
+        let Ok(mut result) = serde_json::from_slice::<Value>(&data) else { continue };
+        if !result.is_object() || !path.is_file() {
+            continue;
+        }
+        result["path"] = json!(path);
+        results.push(result);
+    }
+    results.sort_unstable_by_key(|item| std::cmp::Reverse(item["created_at"].as_u64()));
+    Ok(results)
 }
 
 #[tauri::command]
@@ -75,31 +165,14 @@ async fn generate(
     progress: Channel<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<Mutex<Studio>>();
-        let mut studio = state.lock().map_err(|e| e.to_string())?;
-        studio.sequence += 1;
-        let path = studio.temp.as_ref().unwrap().path().join(format!("preview-{}.wav", studio.sequence));
-        if studio.engine.is_none() {
-            studio.engine = Some(Engine::start(&studio.root)?);
-        }
+        let studio = app.state::<Studio>();
+        let entry = new_entry(&studio.root, "wav")?;
+        let path = media_path(entry.path(), "wav");
         let request = json!({
             "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "out": path
         });
-        let reply = match studio.engine.as_mut().unwrap().request("studio_generate", request, progress) {
-            Ok(reply) => reply,
-            Err(error) => {
-                studio.engine = None;
-                return Err(error);
-            }
-        };
-        if reply["ok"] != true {
-            return Err(reply["error"].as_str().unwrap_or("生成失败。").into());
-        }
-        app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
-        if let Some(previous) = studio.latest.replace(path) {
-            let _ = fs::remove_file(previous);
-        }
-        Ok(reply["results"][0].clone())
+        let reply = studio.request("studio_generate", request, progress)?;
+        record_entry(&app, entry, "wav", &prompt, reply["results"][0].clone())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -108,29 +181,23 @@ async fn generate(
 #[tauri::command]
 async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<Mutex<Studio>>();
-        let mut studio = state.lock().map_err(|e| e.to_string())?;
-        studio.sequence += 1;
-        let path = studio.temp.as_ref().unwrap().path().join(format!("image-{}.png", studio.sequence));
-        if studio.engine.is_none() {
-            studio.engine = Some(Engine::start(&studio.root)?);
-        }
-        data.as_object_mut().ok_or("图像请求格式错误。")?.insert("out".into(), json!(path));
-        let reply = match studio.engine.as_mut().unwrap().request("image_generate", data, progress) {
-            Ok(reply) => reply,
-            Err(error) => {
-                studio.engine = None;
-                return Err(error);
+        let studio = app.state::<Studio>();
+        let entry = new_entry(&studio.root, "png")?;
+        let path = media_path(entry.path(), "png");
+        let pixelate = data["mode"] == "pixelate";
+        let title = if pixelate { data["title"].as_str().unwrap_or("4× 像素化") }
+                    else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
+        let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
+        inputs.insert("out".into(), json!(path));
+        inputs.remove("source_path");
+        if pixelate {
+            if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
+                inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
             }
-        };
-        if reply["ok"] != true {
-            return Err(reply["error"].as_str().unwrap_or("图像生成失败。").into());
         }
-        app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
-        if let Some(previous) = studio.latest_image.replace(path) {
-            let _ = fs::remove_file(previous);
-        }
-        Ok(reply)
+        let action = if pixelate { "pixelate" } else { "image_generate" };
+        let reply = studio.request(action, data, progress)?;
+        record_entry(&app, entry, "png", &title, reply)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -155,17 +222,9 @@ fn output_name(name: &str, extension: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn export(state: State<'_, Mutex<Studio>>, name: String) -> Result<PathBuf, String> {
-    let studio = state.lock().map_err(|e| e.to_string())?;
-    let preview = studio.latest.as_ref().ok_or("请先生成音效。")?;
-    export_media(preview, &studio.root.join("Outputs"), &name, ".wav")
-}
-
-#[tauri::command]
-fn export_image(state: State<'_, Mutex<Studio>>, name: String) -> Result<PathBuf, String> {
-    let studio = state.lock().map_err(|e| e.to_string())?;
-    let preview = studio.latest_image.as_ref().ok_or("请先生成图像。")?;
-    export_media(preview, &studio.root.join("Outputs"), &name, ".png")
+fn export(state: State<'_, Studio>, kind: String, id: String, name: String) -> Result<PathBuf, String> {
+    let preview = library_file(&state.root, &kind, &id)?;
+    export_media(&preview, &state.root.join("Outputs"), &name, &format!(".{kind}"))
 }
 
 fn export_media(preview: &Path, folder: &Path, name: &str, extension: &str) -> Result<PathBuf, String> {
@@ -192,24 +251,19 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             let exe = std::env::current_exe()?;
-            app.manage(Mutex::new(Studio {
+            app.manage(Studio {
                 root: exe.parent().unwrap().to_owned(),
-                temp: Some(tempfile::Builder::new().prefix("bird-audio-").tempdir()?),
-                engine: None,
-                latest: None,
-                latest_image: None,
-                sequence: 0,
-            }));
+                engine: Mutex::new(None),
+            });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, export_image])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                if let Ok(mut studio) = app.state::<Mutex<Studio>>().try_lock() {
-                    studio.engine.take();
-                    studio.temp.take();
+                if let Ok(mut engine) = app.state::<Studio>().engine.try_lock() {
+                    engine.take();
                 }
             }
         });
@@ -217,7 +271,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{export_media, fs, output_name};
+    use super::{export_media, fs, json, library_file, media_path, new_entry, output_name, persist_entry, read_results};
 
     #[test]
     fn validates_export_names() {
@@ -239,5 +293,27 @@ mod tests {
         fs::write(&preview, b"RIFF replacement").unwrap();
         assert!(export_media(&preview, &folder, "脚步.wav", ".wav").is_err());
         assert_eq!(fs::read(saved).unwrap(), b"RIFF sample");
+    }
+
+    #[test]
+    fn restores_two_library_items_and_exports_the_selected_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut ids = Vec::new();
+        for title in ["原图", "像素图"] {
+            let entry = new_entry(root, "png").unwrap();
+            fs::write(media_path(entry.path(), "png"), title).unwrap();
+            let mut item = json!({"width": 256, "height": 256});
+            persist_entry(entry, title, &mut item).unwrap();
+            ids.push(item["id"].as_str().unwrap().to_owned());
+        }
+        let saved = read_results(root, "png").unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert!(read_results(root, "wav").unwrap().is_empty());
+        assert!(library_file(root, "png", "../result.png").is_err());
+        let older = library_file(root, "png", &ids[0]).unwrap();
+        let target = export_media(&older, &root.join("Outputs"), "原图", ".png").unwrap();
+        assert_eq!(fs::read_to_string(target).unwrap(), "原图");
     }
 }

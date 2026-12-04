@@ -7,4 +7,6 @@ src-tauri/target/
 *.exe
 src-tauri/gen/
 /Image Runtime/
+/Library/
+/Models/pixel4x.pt
 /acme-image-*/

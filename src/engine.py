@@ -170,9 +170,7 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
-    if action == "image_generate":
-        from image_engine import generate as generate_image
-
+    if action in ("image_generate", "pixelate"):
         if _model is not None:
             import gc
             import torch
@@ -180,6 +178,17 @@ def dispatch(action, data, report):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
+        if action == "pixelate":
+            from image_engine import stop
+            from pixelate import generate as pixelate
+
+            stop()
+            try:
+                return pixelate(data, report)
+            finally:
+                import torch
+                torch.cuda.empty_cache()
+        from image_engine import generate as generate_image
         return generate_image(data, report)
     if action == "generate":
         return generate(data, report)

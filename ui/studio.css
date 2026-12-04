@@ -74,6 +74,11 @@ dialog label { margin-top: 18px; }
 .workspace-nav button[aria-pressed="true"], .image-modes button[aria-pressed="true"] { color: var(--accent); background: #203732; border-color: #38524a; }
 .image-workbench { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); gap: 15px; align-items: start; }
 .image-modes { margin-bottom: 19px; }
+.image-modes { flex-wrap: wrap; }
+.plain-fields { min-width: 0; padding: 0; border: 0; margin: 0; }
+.image-sampling { display: flex; align-items: end; gap: 12px; }
+.image-sampling[hidden], #pixel-options[hidden], .result-list[hidden] { display: none; }
+#image-source-field:not([hidden]) { margin: 0 0 15px; }
 .image-footer .field { width: 82px; }
 .image-footer .primary, #image-export { margin-left: auto; }
 .image-settings { display: grid; grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 15px; }
@@ -89,6 +94,18 @@ dialog label { margin-top: 18px; }
 .image-preview { background: #121a1b; border: 1px solid #30413e; border-radius: 9px; min-height: 245px; display: grid; place-items: center; overflow: hidden; }
 .image-preview p { color: var(--muted); font-size: 13px; padding: 16px; }
 #image-output { display: block; max-width: 100%; max-height: 62vh; object-fit: contain; }
+#image-output.pixelated { image-rendering: pixelated; }
+.library-section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.library-section:has(.result-list[hidden]) { display: none; }
+.library-section h3 { font-size: 13px; margin: 0 0 8px; }
+.result-list { display: grid; gap: 5px; max-height: 230px; overflow: auto; padding: 2px; }
+.result-list button { display: flex; align-items: center; gap: 9px; text-align: left; min-width: 0; padding: 6px 9px; }
+.result-list button[aria-pressed="true"] { border-color: #608a7c; background: #233932; }
+.result-list img { width: 36px; height: 36px; object-fit: contain; background: #0c1414; border-radius: 4px; }
+.result-list span { min-width: 0; }
+.result-list strong, .result-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-list strong { font-size: 13px; }
+.result-list small { color: var(--muted); font-size: 11px; }
 #layout-editor { min-width: 0; margin-inline: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 #layout-editor > legend { padding: 0 4px; font-size: 13px; font-weight: 620; }
 #layout-board { position: relative; width: 100%; margin-inline: auto; overflow: hidden; border-radius: 7px; box-shadow: inset 0 0 0 1px #3a524b; background: #111819; touch-action: none; user-select: none; }

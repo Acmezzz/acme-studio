@@ -1,13 +1,14 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { resultLibrary, type LibraryItem } from './library';
 
 function el<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
 
-type Mode = 'text' | 'layout' | 'edit';
+type Mode = 'text' | 'layout' | 'edit' | 'pixelate';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
-type Preview = { path: string; width: number; height: number; seed: number };
+type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
 
 const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]');
 const modes = document.querySelectorAll<HTMLButtonElement>('[data-mode]');
@@ -29,12 +30,16 @@ const board = el('layout-board');
 const status = el('image-status');
 const output = el<HTMLImageElement>('image-output');
 const exportButton = el<HTMLButtonElement>('image-export');
+const pixelButton = el<HTMLButtonElement>('pixel-from-result');
+const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
+const clarity = el<HTMLInputElement>('pixel-clarity');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
 let mode: Mode = 'text';
 let busy = false;
 let sourceUrl = '';
 let preview: Preview | undefined;
+let pixelSource: Preview | undefined;
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, steps: steps.value, slg: slg.checked,
@@ -62,18 +67,28 @@ workspace.forEach(button => button.addEventListener('click', () => {
 modes.forEach(button => button.addEventListener('click', () => {
   const next = button.dataset.mode as Mode;
   if (next === mode) return;
-  settings[mode] = readSettings();
+  if (mode !== 'pixelate') settings[mode] = readSettings();
   mode = next;
-  const values = settings[mode];
+  modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  editor.hidden = editor.disabled = mode !== 'layout';
+  const editing = mode === 'edit';
+  const pixelating = mode === 'pixelate';
+  for (const id of ['image-generation-settings', 'image-sampling']) {
+    const fields = el<HTMLFieldSetElement>(id);
+    fields.hidden = fields.disabled = pixelating;
+  }
+  el('pixel-options').hidden = !pixelating;
+  el('image-source-field').hidden = !editing && !pixelating;
+  el('image-source-label').textContent = pixelating ? '原图' : '参考图';
+  el('image-run').textContent = pixelating ? '开始降采样' : '生成图像';
+  message(status, '');
+  refreshSource();
+  if (pixelating) return;
+  const values = settings[next as Exclude<Mode, 'pixelate'>];
   prompt.value = values.prompt;
   negative.value = values.negative;
   steps.value = values.steps;
   slg.checked = values.slg;
-  modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-  editor.hidden = editor.disabled = mode !== 'layout';
-  const editing = mode === 'edit';
-  el('image-source-field').hidden = !editing;
-  source.required = editing;
   sourceRatio.hidden = sourceRatio.disabled = !editing;
   ratio.value = values.ratio;
   width.value = values.width;
@@ -87,14 +102,23 @@ source.addEventListener('change', () => {
   if (sourceUrl) URL.revokeObjectURL(sourceUrl);
   const file = source.files?.[0];
   sourceUrl = file ? URL.createObjectURL(file) : '';
-  sourcePreview.hidden = !file;
-  if (file) sourcePreview.src = sourceUrl;
-  else {
-    sourcePreview.removeAttribute('src');
-    if (ratio.value === 'source') applyRatio();
-  }
+  if (mode === 'pixelate') pixelSource = undefined;
+  refreshSource();
+  if (!file && mode === 'edit' && ratio.value === 'source') applyRatio();
 });
-sourcePreview.addEventListener('load', () => { if (ratio.value === 'source') applyRatio(); });
+sourcePreview.addEventListener('load', () => { if (mode === 'edit' && ratio.value === 'source') applyRatio(); });
+
+function refreshSource() {
+  const fromLibrary = mode === 'pixelate' ? pixelSource : undefined;
+  const url = fromLibrary ? convertFileSrc(fromLibrary.path) : sourceUrl;
+  source.required = mode === 'edit' || (mode === 'pixelate' && !fromLibrary);
+  sourcePreview.hidden = !url;
+  if (url && sourcePreview.getAttribute('src') !== url) sourcePreview.src = url;
+  if (!url) sourcePreview.removeAttribute('src');
+  const label = el('pixel-source-name');
+  label.hidden = !fromLibrary;
+  label.textContent = fromLibrary ? '来自成品列表 · ' + fromLibrary.title : '';
+}
 
 function applyRatio() {
   if (ratio.value !== 'custom') {
@@ -284,6 +308,30 @@ function encodeImage(file: File) {
   });
 }
 
+function showPreview(item: Preview) {
+  preview = item;
+  output.src = convertFileSrc(item.path);
+  output.classList.toggle('pixelated', Boolean(item.pixelated));
+  output.hidden = false;
+  el('image-empty').hidden = true;
+  el('image-size').textContent = `${item.width} × ${item.height}`;
+  name.value = (item.pixelated ? 'pixel-' : 'image-') + Date.now();
+  exportButton.disabled = pixelButton.disabled = busy;
+  message(el('image-result-status'), '');
+}
+
+const library = resultLibrary('png', el('image-library'), (item: Preview) =>
+  `${item.width} × ${item.height}${item.pixelated ? ' · 4× 降采样' : ''}`, showPreview,
+  error => message(el('image-result-status'), error, true));
+
+pixelButton.addEventListener('click', () => {
+  if (!preview || busy) return;
+  pixelSource = preview;
+  pixelMode.click();
+  refreshSource();
+  el('image-run').focus();
+});
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
@@ -291,36 +339,35 @@ form.addEventListener('submit', async event => {
   const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>('input, textarea, select, button');
   busy = true;
   controls.forEach(control => { control.disabled = true; });
-  exportButton.disabled = true;
+  exportButton.disabled = pixelButton.disabled = true;
   message(status, '正在准备…');
   try {
-    if (mode === 'edit' && (!file || file.size > 20 * 1024 * 1024)) throw new Error('请选择一张 20 MB 以内的参考图。');
-    if (ratio.value === 'source') {
+    const fromLibrary = mode === 'pixelate' ? pixelSource : undefined;
+    const needsSource = mode === 'edit' || mode === 'pixelate';
+    if (needsSource && !fromLibrary && (!file || file.size > 20 * 1024 * 1024)) {
+      throw new Error('请选择一张 20 MB 以内的图像。');
+    }
+    if (mode === 'edit' && ratio.value === 'source') {
       await sourcePreview.decode();
       applyRatio();
     }
     const progress = new Channel<string>();
     progress.onmessage = stage => message(status, stage);
-    preview = await invoke<Preview>('generate_image', {
-      data: { mode, prompt: prompt.value, negative_prompt: negative.value, slg: slg.checked,
-        steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
-        boxes: mode === 'layout' ? boxes() : undefined,
-        source: mode === 'edit' && file ? await encodeImage(file) : undefined },
-      progress,
-    });
-    output.src = convertFileSrc(preview.path);
-    output.hidden = false;
-    el('image-empty').hidden = true;
-    el('image-size').textContent = `${preview.width} × ${preview.height}`;
-    name.value = 'image-' + Date.now();
-    message(el('image-result-status'), '');
+    const sourceData = needsSource && !fromLibrary && file ? await encodeImage(file) : undefined;
+    const data = mode === 'pixelate'
+      ? { mode, clarity: clarity.checked, sourceId: fromLibrary?.id, source: sourceData,
+          title: '4× · ' + (fromLibrary?.title ?? file!.name) }
+      : { mode, prompt: prompt.value, negative_prompt: negative.value, slg: slg.checked,
+          steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
+          boxes: mode === 'layout' ? boxes() : undefined, source: sourceData };
+    library.add(await invoke<Preview>('generate_image', { data, progress }));
     message(status, '');
   } catch (error) {
     message(status, String(error), true);
   } finally {
     busy = false;
     controls.forEach(control => { control.disabled = false; });
-    exportButton.disabled = !preview;
+    exportButton.disabled = pixelButton.disabled = !preview;
   }
 });
 
@@ -333,10 +380,10 @@ exportButton.addEventListener('click', () => {
 el('png-close').addEventListener('click', () => exportDialog.close());
 el<HTMLFormElement>('png-export').addEventListener('submit', async event => {
   event.preventDefault();
-  if (save.disabled) return;
+  if (save.disabled || !preview) return;
   save.disabled = true;
   try {
-    const path = await invoke<string>('export_image', { name: name.value });
+    const path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value });
     exportDialog.close();
     message(el('image-result-status'), '已保存：' + path.split(/[\\/]/).pop());
   } catch (error) {

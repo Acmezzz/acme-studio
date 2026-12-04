@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { resultLibrary, type LibraryItem } from './library';
 import './studio.css';
 
 function el<T extends HTMLElement>(id: string) {
@@ -24,8 +25,8 @@ const save = el<HTMLButtonElement>('save');
 const exportError = el('export-error');
 const svg = document.querySelector('#waveform')!;
 
-type Preview = {
-  path: string; duration: number; waveform: number[];
+type Preview = LibraryItem & {
+  duration: number; waveform: number[];
   clipped_frames: number; issues: string[];
 };
 
@@ -86,6 +87,7 @@ function showPreview(preview: Preview) {
   el('empty').hidden = true;
   filename.value = 'sfx-' + Date.now();
   audio.src = convertFileSrc(preview.path);
+  play.disabled = seek.disabled = openExport.disabled = run.disabled;
   updatePlayback();
   if (preview.clipped_frames) {
     message(result, '检测到满幅采样，建议试听确认。', true);
@@ -95,6 +97,9 @@ function showPreview(preview: Preview) {
     message(result, '');
   }
 }
+
+const library = resultLibrary('wav', el('sound-library'), (item: Preview) => timeText(item.duration),
+  showPreview, error => message(result, error, true));
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -119,7 +124,7 @@ form.addEventListener('submit', async event => {
       prompt: text, negativePrompt: negativePrompt.value.trim(),
       duration: duration.valueAsNumber, steps: steps.valueAsNumber, progress,
     });
-    showPreview(preview);
+    library.add(preview);
     message(status, '');
   } catch (error) {
     const detail = String(error);
@@ -151,10 +156,10 @@ openExport.addEventListener('click', () => {
 el('close-export').addEventListener('click', () => dialog.close());
 el<HTMLFormElement>('export').addEventListener('submit', async event => {
   event.preventDefault();
-  if (save.disabled) return;
+  if (save.disabled || !latest) return;
   save.disabled = true;
   try {
-    const path = await invoke<string>('export', { name: filename.value });
+    const path = await invoke<string>('export', { kind: 'wav', id: latest.id, name: filename.value });
     dialog.close();
     message(result, '已保存：' + path.split(/[\\/]/).pop());
     result.title = path;
