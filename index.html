@@ -70,31 +70,59 @@
             <button type="button" data-mode="layout" aria-pressed="false">版式</button>
             <button type="button" data-mode="edit" aria-pressed="false">改图</button>
           </div>
-          <label for="image-prompt" id="image-prompt-label">画面描述</label>
+          <label for="image-prompt" id="image-prompt-label">正向提示词</label>
           <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
+          <div class="negative-field">
+            <label for="image-negative">负向提示词</label>
+            <textarea id="image-negative" rows="2" spellcheck="false">worst quality, bad anatomy, watermark, jpeg artifact</textarea>
+          </div>
           <div id="image-source-field" class="negative-field" hidden>
             <label for="image-source">参考图</label>
             <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp">
             <img id="source-preview" alt="参考图" hidden>
           </div>
-          <div id="layout-editor" class="negative-field" hidden>
-            <label for="layout-board">版式框</label>
-            <svg id="layout-board" role="img" aria-label="版式框位置预览" viewBox="0 0 100 100"></svg>
-            <div id="layout-items"></div>
+          <div class="image-settings">
+            <div>
+              <label for="image-ratio">画幅比例</label>
+              <select id="image-ratio">
+                <option value="source" hidden disabled>跟随参考图</option>
+                <option value="1:1" selected>1:1 正方形</option>
+                <option value="2:3">2:3 竖幅</option>
+                <option value="3:2">3:2 横幅</option>
+                <option value="3:4">3:4 竖幅</option>
+                <option value="4:3">4:3 横幅</option>
+                <option value="9:16">9:16 竖屏</option>
+                <option value="16:9">16:9 宽屏</option>
+                <option value="21:9">21:9 超宽屏</option>
+                <option value="custom">自定义</option>
+              </select>
+            </div>
+            <div>
+              <label for="image-width">宽 <small>px</small></label>
+              <input id="image-width" type="number" min="16" max="16384" step="16" value="1024" required aria-describedby="image-size-hint">
+            </div>
+            <div>
+              <label for="image-height">高 <small>px</small></label>
+              <input id="image-height" type="number" min="16" max="16384" step="16" value="1024" required aria-describedby="image-size-hint">
+            </div>
+          </div>
+          <p id="image-size-hint" class="hint">宽高以 16 px 为单位。</p>
+          <fieldset id="layout-editor" class="negative-field" disabled hidden>
+            <legend>版式框</legend>
+            <div id="layout-board" role="img" aria-label="版式框位置预览"></div>
             <div class="layout-actions">
               <button type="button" data-add-box="text">+ 文字框</button>
               <button type="button" data-add-box="object">+ 物体框</button>
             </div>
-          </div>
+            <p class="hint">拖动框移动，拖动右下角缩放。</p>
+            <div id="layout-items"></div>
+          </fieldset>
           <div class="form-footer image-footer">
             <div class="field">
-              <label for="image-ratio">画幅</label>
-              <select id="image-ratio">
-                <option value="square">正方形</option>
-                <option value="portrait">竖幅</option>
-                <option value="landscape">横幅</option>
-              </select>
+              <label for="image-steps">迭代次数</label>
+              <input id="image-steps" type="number" min="1" max="10000" value="25" required>
             </div>
+            <label class="image-slg"><input id="image-slg" type="checkbox" role="switch" checked> SLG</label>
             <button id="image-run" class="primary" type="submit">生成图像</button>
           </div>
           <p id="image-status" class="status" role="status"></p>

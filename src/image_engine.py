@@ -24,7 +24,9 @@ MODELS = (
     "loras/moss_image_edit_lora_rank_64_bf16.safetensors",
 )
 SIZES = {"square": (1024, 1024), "portrait": (768, 1344), "landscape": (1344, 768)}
-NEGATIVE = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
+NEGATIVE = "worst quality, bad anatomy, watermark, jpeg artifact"
+TEXT_SAMPLING = dict(steps=25, cfg=3.0, sampler_name="er_sde", scheduler="beta")
+EDIT_SAMPLING = dict(steps=30, cfg=4.0, sampler_name="euler", scheduler="normal")
 HTTP = build_opener(ProxyHandler({}))
 _process = None
 _url = ""
@@ -113,7 +115,7 @@ def layout_prompt(prompt, boxes, width, height):
                       ensure_ascii=False)
 
 
-def workflow(mode, prompt, width, height, seed, source=None):
+def workflow(mode, prompt, width, height, seed, source=None, *, negative_prompt=None, steps=None, slg=True):
     graph = {}
 
     def node(kind, **inputs):
@@ -126,20 +128,29 @@ def workflow(mode, prompt, width, height, seed, source=None):
     clip = node("CLIPLoader", clip_name=encoder, type="moss_image", device="default")
     vae = node("VAELoader", vae_name=decoder)
     latent = node("EmptyFlux2LatentImage", width=width, height=height, batch_size=1)
-    if mode == "edit":
+    editing = mode == "edit"
+    sampling = (EDIT_SAMPLING if editing else TEXT_SAMPLING).copy()
+    if steps is not None:
+        sampling["steps"] = steps
+    if negative_prompt is None:
+        negative_prompt = f"nsfw, {NEGATIVE}" if editing else NEGATIVE
+    if editing:
         unet = node("LoraLoaderModelOnly", model=unet, lora_name=adapter, strength_model=1.0)
         image = node("LoadImage", image=source)
-        image = node("ImageScaleToTotalPixels", image=image, upscale_method="area",
+        image = node("ImageScaleToTotalPixels", image=image, upscale_method="lanczos",
                      megapixels=1.0, resolution_steps=16)
         edit = {"clip": clip, "vae": vae, "edit_format": "Moss-Image-Edit",
                 "images.image_0": image, "image_strength": 1.0}
         positive = node("TextEncodeMOSSImageEdit", prompt=prompt, **edit)
-        negative = node("TextEncodeMOSSImageEdit", prompt=NEGATIVE, **edit)
+        negative = node("TextEncodeMOSSImageEdit", prompt=negative_prompt, **edit)
     else:
         positive = node("CLIPTextEncode", clip=clip, text=prompt)
-        negative = node("CLIPTextEncode", clip=clip, text=NEGATIVE)
+        negative = node("CLIPTextEncode", clip=clip, text=negative_prompt)
+    if slg:
+        unet = node("SkipLayerGuidanceDiTSimple", model=unet, double_layers="", single_layers="22",
+                    start_percent=0.0, end_percent=1.0 if editing else 0.5)
     samples = node("KSampler", model=unet, positive=positive, negative=negative, latent_image=latent,
-                   seed=seed, steps=25, cfg=2.5, sampler_name="er_sde", scheduler="simple", denoise=1.0)
+                   seed=seed, denoise=1.0, **sampling)
     preview = node("PreviewImage", images=node("VAEDecode", samples=samples, vae=vae))
     return graph, preview[0]
 
@@ -166,7 +177,15 @@ def generate(data, report):
     prompt = data["prompt"].strip()
     if mode not in ("text", "layout", "edit") or not prompt:
         raise ValueError("请填写图像描述或编辑指令。")
-    width, height = SIZES[data["ratio"]]
+    if "width" in data or "height" in data:
+        width, height = data.get("width"), data.get("height")
+    else:
+        width, height = SIZES[data.get("ratio", "square")]
+    if any(type(size) is not int or not 16 <= size <= 16384 or size % 16 for size in (width, height)):
+        raise ValueError("宽和高须为 16–16384 像素之间的 16 的倍数。")
+    steps = data.get("steps")
+    if steps is not None and (type(steps) is not int or not 1 <= steps <= 10000):
+        raise ValueError("迭代次数须为 1–10000 之间的整数。")
     if mode == "layout":
         prompt = layout_prompt(prompt, data["boxes"], width, height)
     out = Path(data["out"]).resolve()
@@ -180,7 +199,9 @@ def generate(data, report):
     start(report)
     source = upload(data["source"]) if mode == "edit" else None
     try:
-        graph, preview = workflow(mode, prompt, width, height, seed, source)
+        graph, preview = workflow(mode, prompt, width, height, seed, source,
+                                  negative_prompt=data.get("negative_prompt"), steps=steps,
+                                  slg=data.get("slg", True))
         job = request("/prompt", {"prompt": graph})["prompt_id"]
         report("正在加载权重或生成图像…")
         deadline = time.monotonic() + 1200
