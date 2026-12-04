@@ -183,9 +183,6 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .reverse-empty { min-height: 222px; display: flex; flex-direction: column; justify-content: center; text-align: center; padding: 20px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted); }
 .reverse-empty[hidden] { display: none; }
 .reverse-result-source { margin: -6px 0 11px; }
-.reverse-variants { justify-content: space-between; gap: 7px; margin-bottom: 14px; }
-.reverse-variants .image-modes { margin-bottom: 0; }
-.reverse-variants button { padding-inline: 9px; }
 .reverse-details { padding-block: 9px; border-top: 1px solid var(--line); }
 .reverse-details p { white-space: pre-wrap; color: #c6d7d0; margin-top: 8px; }
 .reverse-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 10px; margin: 8px 0 0; font-size: 13px; }

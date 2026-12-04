@@ -11,10 +11,9 @@ const modes = {
 } as const;
 type Mode = keyof typeof modes;
 type Language = 'zh' | 'en';
-type Format = 'full' | 'short';
 type SlotIndex = 0 | 1;
 type Source = { file: File; url: string; title: string } | { item: LibraryItem; url: string; title: string };
-type PromptVersion = Record<Format | 'negative', string> & { revision?: string };
+type PromptVersion = { full: string; negative: string; revision?: string };
 type Result = Record<Language, PromptVersion> & {
   details: { style: string[]; colors: string[]; uncertainty: string[] };
   size: [number, number];
@@ -63,7 +62,6 @@ export function initReverse(
   const deleteTemplate = el<HTMLButtonElement>('reverse-template-delete');
   const templateName = el<HTMLInputElement>('reverse-template-name');
   const langButtons = panel.querySelectorAll<HTMLButtonElement>('[data-reverse-lang]');
-  const formatButtons = panel.querySelectorAll<HTMLButtonElement>('[data-reverse-format]');
   const workspaceButton = document.querySelector<HTMLButtonElement>('[data-workspace="reverse"]')!;
   const status = el('reverse-status');
   const resultStatus = el('reverse-result-status');
@@ -75,7 +73,6 @@ export function initReverse(
   let fromTemplates = readSaved(templateKey);
   let current: Saved | undefined;
   let language: Language = 'zh';
-  let format: Format = 'full';
   const sources: [Source?, Source?] = [];
   const slots = ([0, 1] as const).map(createSlot);
 
@@ -221,13 +218,12 @@ export function initReverse(
     send.disabled = busy || copyPrompt.disabled;
   }
 
-  function renderVariant() {
+  function renderLanguage() {
     if (!current) return;
     const version = current.result[language];
-    prompt.value = version[format];
+    prompt.value = version.full;
     negative.value = version.negative;
     langButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.reverseLang === language)));
-    formatButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.reverseFormat === format)));
     el('reverse-revision').hidden = !version.revision;
     el('reverse-revision-text').textContent = version.revision ?? '';
     message(resultStatus);
@@ -237,7 +233,6 @@ export function initReverse(
   function showResult(entry: Saved) {
     current = structuredClone(entry);
     language = 'zh';
-    format = 'full';
     el('reverse-empty').hidden = true;
     editor.hidden = false;
     el('reverse-result-mode').textContent = modes[entry.mode][0];
@@ -260,7 +255,7 @@ export function initReverse(
       content.textContent = value;
       return [term, content];
     }));
-    renderVariant();
+    renderLanguage();
     renderSaved();
   }
 
@@ -301,14 +296,10 @@ export function initReverse(
 
   langButtons.forEach(button => button.addEventListener('click', () => {
     language = button.dataset.reverseLang as Language;
-    renderVariant();
-  }));
-  formatButtons.forEach(button => button.addEventListener('click', () => {
-    format = button.dataset.reverseFormat as Format;
-    renderVariant();
+    renderLanguage();
   }));
   prompt.addEventListener('input', () => {
-    if (current) current.result[language][format] = prompt.value;
+    if (current) current.result[language].full = prompt.value;
     updateOutputActions();
   });
   negative.addEventListener('input', () => {

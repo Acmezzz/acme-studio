@@ -257,19 +257,13 @@
           </div>
           <div id="reverse-empty" class="reverse-empty">
             <p>添加参考图后开始反推。</p>
-            <p class="hint">这里会显示可编辑的中英文完整提示词和精简版。</p>
+            <p class="hint">这里会显示可编辑的中英文详细提示词。</p>
           </div>
           <div id="reverse-editor" hidden>
             <p id="reverse-result-source" class="hint reverse-result-source"></p>
-            <div class="reverse-actions reverse-variants">
-              <div class="image-modes" role="group" aria-label="提示词语言">
-                <button type="button" data-reverse-lang="zh" aria-pressed="true">中文</button>
-                <button type="button" data-reverse-lang="en" aria-pressed="false">English</button>
-              </div>
-              <div class="image-modes" role="group" aria-label="提示词长度">
-                <button type="button" data-reverse-format="full" aria-pressed="true">完整</button>
-                <button type="button" data-reverse-format="short" aria-pressed="false">精简</button>
-              </div>
+            <div class="image-modes" role="group" aria-label="提示词语言">
+              <button type="button" data-reverse-lang="zh" aria-pressed="true">中文</button>
+              <button type="button" data-reverse-lang="en" aria-pressed="false">English</button>
             </div>
             <label for="reverse-prompt">正向提示词</label>
             <textarea id="reverse-prompt" rows="7" spellcheck="false"></textarea>
