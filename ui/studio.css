@@ -69,9 +69,34 @@ dialog { background: var(--panel); border: 1px solid #426259; border-radius: 14p
 dialog::backdrop { background: #070c0dd4; }
 dialog label { margin-top: 18px; }
 .dialog-actions { justify-content: end; gap: 8px; margin-top: 17px; }
+.workspace-nav, .image-modes, .layout-actions { display: flex; gap: 6px; }
+.workspace-nav button, .image-modes button { min-height: 32px; background: transparent; border-color: transparent; color: var(--muted); }
+.workspace-nav button[aria-pressed="true"], .image-modes button[aria-pressed="true"] { color: var(--accent); background: #203732; border-color: #38524a; }
+.image-workbench { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); gap: 15px; align-items: start; }
+.image-modes { margin-bottom: 19px; }
+.image-footer .field { width: 126px; }
+.image-footer .primary, #image-export { margin-left: auto; }
+#image-ratio { width: 100%; height: 41px; border: 1px solid #354543; border-radius: 8px; background: #101819; color: inherit; font: inherit; padding: 0 8px; }
+#image-source { padding: 8px; }
+#source-preview { display: block; max-width: 100%; max-height: 120px; margin-top: 8px; border-radius: 6px; }
+#source-preview[hidden], #image-output[hidden] { display: none; }
+.image-preview { background: #121a1b; border: 1px solid #30413e; border-radius: 9px; min-height: 245px; display: grid; place-items: center; overflow: hidden; }
+.image-preview p { color: var(--muted); font-size: 13px; padding: 16px; }
+#image-output { display: block; max-width: 100%; max-height: 62vh; object-fit: contain; }
+#layout-board { display: block; width: 100%; height: 150px; border: 1px solid #30413e; border-radius: 8px; background: #111819; }
+.layout-mark rect { fill: #8decc324; stroke: #8decc3; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.layout-mark.object rect { fill: #9ebcff24; stroke: #9ebcff; }
+.layout-mark text { fill: #f2f8f4; stroke: none; font-size: 43px; }
+.layout-box { margin: 9px 0; padding: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.layout-box legend { color: var(--muted); font-size: 12px; }
+.layout-box > input + input { margin-top: 6px; }
+.box-positions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.box-positions input:not([type=range]) { padding: 0 5px; }
+.layout-actions { margin-top: 9px; }
 @media (max-width: 700px) {
   .frame { width: calc(100% - 36px); }
   .card { padding: 17px; }
   .field { width: min(120px, 28%); }
   .preview-footer { gap: 8px; flex-wrap: wrap; }
+  .image-workbench { grid-template-columns: 1fr; }
 }

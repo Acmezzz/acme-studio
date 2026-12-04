@@ -3,16 +3,19 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>BIRD Audio</title>
+    <title>Acme Studio</title>
   </head>
   <body>
     <header class="topbar">
       <div class="frame toolbar">
-        <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 19h4l3-8 4 13 4-16 3 11h4"/></svg>BIRD <span>AUDIO</span></div>
-        <span class="badge"><i></i>MOSS SoundEffect v2.0</span>
+        <div class="brand">Acme <span>Studio</span></div>
+        <nav class="workspace-nav" aria-label="工作区">
+          <button type="button" data-workspace="sound" aria-pressed="true">音效</button>
+          <button type="button" data-workspace="image" aria-pressed="false">图像</button>
+        </nav>
       </div>
     </header>
-    <main class="frame">
+    <main class="frame" id="sound-workspace">
       <div class="intro">
         <h1>音效工作台</h1>
         <p>为游戏制作短音效与环境声。</p>
@@ -58,6 +61,60 @@
       </section>
     </main>
 
+    <main class="frame" id="image-workspace" hidden>
+      <div class="intro"><h1>图像工作台</h1></div>
+      <div class="image-workbench">
+        <form id="image-form" class="card">
+          <div class="image-modes" role="group" aria-label="图像模式">
+            <button type="button" data-mode="text" aria-pressed="true">文生图</button>
+            <button type="button" data-mode="layout" aria-pressed="false">版式</button>
+            <button type="button" data-mode="edit" aria-pressed="false">改图</button>
+          </div>
+          <label for="image-prompt" id="image-prompt-label">画面描述</label>
+          <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
+          <div id="image-source-field" class="negative-field" hidden>
+            <label for="image-source">参考图</label>
+            <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp">
+            <img id="source-preview" alt="参考图" hidden>
+          </div>
+          <div id="layout-editor" class="negative-field" hidden>
+            <label for="layout-board">版式框</label>
+            <svg id="layout-board" role="img" aria-label="版式框位置预览" viewBox="0 0 100 100"></svg>
+            <div id="layout-items"></div>
+            <div class="layout-actions">
+              <button type="button" data-add-box="text">+ 文字框</button>
+              <button type="button" data-add-box="object">+ 物体框</button>
+            </div>
+          </div>
+          <div class="form-footer image-footer">
+            <div class="field">
+              <label for="image-ratio">画幅</label>
+              <select id="image-ratio">
+                <option value="square">正方形</option>
+                <option value="portrait">竖幅</option>
+                <option value="landscape">横幅</option>
+              </select>
+            </div>
+            <button id="image-run" class="primary" type="submit">生成图像</button>
+          </div>
+          <p id="image-status" class="status" role="status"></p>
+        </form>
+        <section class="card image-result" aria-labelledby="image-result-heading">
+          <div class="section-heading">
+            <h2 id="image-result-heading">预览</h2><span class="format" id="image-size"></span>
+          </div>
+          <div class="image-preview">
+            <p id="image-empty">生成的图像会显示在这里</p>
+            <img id="image-output" alt="生成结果" hidden>
+          </div>
+          <div class="preview-footer">
+            <button class="outline" id="image-export" type="button" disabled>导出 PNG</button>
+          </div>
+          <p id="image-result-status" class="status" role="status"></p>
+        </section>
+      </div>
+    </main>
+
     <dialog id="export-dialog" aria-labelledby="export-heading">
       <form id="export">
         <h2 id="export-heading">导出 WAV</h2>
@@ -68,6 +125,17 @@
         <div class="dialog-actions"><button id="close-export" type="button">取消</button><button id="save" class="primary" type="submit">保存</button></div>
       </form>
     </dialog>
+    <dialog id="image-export-dialog" aria-labelledby="png-heading">
+      <form id="png-export">
+        <h2 id="png-heading">导出 PNG</h2>
+        <p class="hint">文件保存到工作台的 Outputs 文件夹。</p>
+        <label for="png-name">文件名</label>
+        <div class="unit"><input id="png-name" required autofocus maxlength="200" autocomplete="off"><span>.png</span></div>
+        <p id="png-error" class="status error" role="alert"></p>
+        <div class="dialog-actions"><button id="png-close" type="button">取消</button><button id="png-save" class="primary" type="submit">保存</button></div>
+      </form>
+    </dialog>
     <script type="module" src="/ui/main.ts"></script>
+    <script type="module" src="/ui/image.ts"></script>
   </body>
 </html>

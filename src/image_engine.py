@@ -1,0 +1,206 @@
+"""MOSS-Image presets and a private local image process."""
+
+import atexit
+from base64 import b64decode
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, Request, build_opener
+from uuid import uuid4
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "Image Runtime"
+MODELS = (
+    "diffusion_models/moss_image_sft_int8_convrot.safetensors",
+    "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+    "vae/flux2-vae.safetensors",
+    "loras/moss_image_edit_lora_rank_64_bf16.safetensors",
+)
+SIZES = {"square": (1024, 1024), "portrait": (768, 1344), "landscape": (1344, 768)}
+NEGATIVE = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
+HTTP = build_opener(ProxyHandler({}))
+_process = None
+_url = ""
+
+
+def stop():
+    global _process
+    if _process is not None:
+        _process.terminate()
+        _process.wait()
+        _process = None
+
+
+atexit.register(stop)
+
+
+def request(path, data=None, content_type="application/json"):
+    body = json.dumps(data).encode() if isinstance(data, dict) else data
+    headers = {"Content-Type": content_type} if body is not None else {}
+    try:
+        with HTTP.open(Request(_url + path, data=body, headers=headers), timeout=30) as response:
+            raw = response.read()
+            return raw if path.startswith("/view?") else json.loads(raw)
+    except HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"图像引擎拒绝了请求：{details[:1400]}") from None
+
+
+def start(report):
+    global _process, _url
+    if _process is not None and _process.poll() is None:
+        return
+    python = RUNTIME / "python/python.exe"
+    core = RUNTIME / "core"
+    if not python.is_file():
+        raise FileNotFoundError("找不到内置图像引擎。请保留 Studio 旁的 Image Runtime 文件夹。")
+    with socket.socket() as port_socket:
+        port_socket.bind(("127.0.0.1", 0))
+        port = port_socket.getsockname()[1]
+    _url = f"http://127.0.0.1:{port}"
+    report("正在启动 MOSS-Image…")
+    with (RUNTIME / "engine.log").open("w", encoding="utf-8") as log:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        environment = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
+        _process = subprocess.Popen(
+            [str(python), "-s", "-B", str(core / "main.py"), "--listen", "127.0.0.1",
+             "--port", str(port), "--base-directory", str(RUNTIME), "--offline", "--disable-assets",
+             "--disable-auto-launch", "--disable-all-custom-nodes"],
+            cwd=core, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            creationflags=flags, env=environment,
+        )
+    for _ in range(160):
+        if _process.poll() is not None:
+            break
+        try:
+            request("/system_stats")
+            return
+        except (URLError, TimeoutError):
+            time.sleep(0.5)
+    stop()
+    raise RuntimeError(f"图像引擎未能启动。日志：{RUNTIME / 'engine.log'}")
+
+
+def layout_prompt(prompt, boxes, width, height):
+    items = []
+    for box in boxes:
+        x, y, w, h = (int(box[key]) for key in ("x", "y", "w", "h"))
+        if not (0 <= x < x + w <= 100 and 0 <= y < y + h <= 100):
+            raise ValueError("版式框必须位于画布内。")
+        kind = box["kind"]
+        text = box["text"].strip()
+        if kind not in ("text", "object") or not text:
+            raise ValueError("请填入每个版式框的文字或物体描述。")
+        # Same centred YXYX coordinates as the installed MOSSImageLayoutPrompt template.
+        item = {"label": kind, "caption": box.get("caption", "").strip() or text,
+                "bbox": [y * height // 100 - height // 2, x * width // 100 - width // 2,
+                         ((y + h) * height + 99) // 100 - height // 2,
+                         ((x + w) * width + 99) // 100 - width // 2]}
+        if kind == "text":
+            item["text"] = text
+        items.append(item)
+    if not items:
+        raise ValueError("请先添加一个版式框。")
+    return json.dumps({"summary": {"caption": prompt}, "items": items,
+                       "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"},
+                      ensure_ascii=False)
+
+
+def workflow(mode, prompt, width, height, seed, source=None):
+    graph = {}
+
+    def node(kind, **inputs):
+        key = str(len(graph) + 1)
+        graph[key] = {"class_type": kind, "inputs": inputs}
+        return [key, 0]
+
+    model, encoder, decoder, adapter = (Path(name).name for name in MODELS)
+    unet = node("UNETLoader", unet_name=model, weight_dtype="default")
+    clip = node("CLIPLoader", clip_name=encoder, type="moss_image", device="default")
+    vae = node("VAELoader", vae_name=decoder)
+    latent = node("EmptyFlux2LatentImage", width=width, height=height, batch_size=1)
+    if mode == "edit":
+        unet = node("LoraLoaderModelOnly", model=unet, lora_name=adapter, strength_model=1.0)
+        image = node("LoadImage", image=source)
+        image = node("ImageScaleToTotalPixels", image=image, upscale_method="area",
+                     megapixels=1.0, resolution_steps=16)
+        edit = {"clip": clip, "vae": vae, "edit_format": "Moss-Image-Edit",
+                "images.image_0": image, "image_strength": 1.0}
+        positive = node("TextEncodeMOSSImageEdit", prompt=prompt, **edit)
+        negative = node("TextEncodeMOSSImageEdit", prompt=NEGATIVE, **edit)
+    else:
+        positive = node("CLIPTextEncode", clip=clip, text=prompt)
+        negative = node("CLIPTextEncode", clip=clip, text=NEGATIVE)
+    samples = node("KSampler", model=unet, positive=positive, negative=negative, latent_image=latent,
+                   seed=seed, steps=25, cfg=2.5, sampler_name="er_sde", scheduler="simple", denoise=1.0)
+    preview = node("PreviewImage", images=node("VAEDecode", samples=samples, vae=vae))
+    return graph, preview[0]
+
+
+def upload(image):
+    payload = b64decode(image, validate=True)
+    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        ext, kind = "png", "image/png"
+    elif payload.startswith(b"\xff\xd8\xff"):
+        ext, kind = "jpg", "image/jpeg"
+    elif payload.startswith(b"RIFF") and payload[8:12] == b"WEBP":
+        ext, kind = "webp", "image/webp"
+    else:
+        raise ValueError("参考图只支持 PNG、JPEG 或 WebP。")
+    boundary = uuid4().hex
+    filename = f"acme-{uuid4().hex}.{ext}"
+    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{filename}"\r\n'
+               f"Content-Type: {kind}\r\n\r\n").encode() + payload + f"\r\n--{boundary}--\r\n".encode()
+    return request("/upload/image", content, f"multipart/form-data; boundary={boundary}")["name"]
+
+
+def generate(data, report):
+    mode = data["mode"]
+    prompt = data["prompt"].strip()
+    if mode not in ("text", "layout", "edit") or not prompt:
+        raise ValueError("请填写图像描述或编辑指令。")
+    width, height = SIZES[data["ratio"]]
+    if mode == "layout":
+        prompt = layout_prompt(prompt, data["boxes"], width, height)
+    out = Path(data["out"]).resolve()
+    if out.suffix.lower() != ".png" or out.exists():
+        raise ValueError("输出应为新的 PNG 文件。")
+    seed = int(data["seed"]) if data.get("seed") is not None else secrets.randbits(32)
+    if not 0 <= seed < 2**32:
+        raise ValueError("种子超出范围。")
+    if mode == "edit" and not data.get("source"):
+        raise ValueError("请先选一张参考图。")
+    start(report)
+    source = upload(data["source"]) if mode == "edit" else None
+    try:
+        graph, preview = workflow(mode, prompt, width, height, seed, source)
+        job = request("/prompt", {"prompt": graph})["prompt_id"]
+        report("正在加载权重或生成图像…")
+        deadline = time.monotonic() + 1200
+        while time.monotonic() < deadline:
+            info = request("/history/" + job).get(job)
+            if info is not None:
+                images = info.get("outputs", {}).get(preview, {}).get("images", [])
+                if not images:
+                    messages = info.get("status", {}).get("messages", [])
+                    detail = next((body.get("exception_message") for tag, body in messages
+                                   if tag == "execution_error"), None)
+                    raise RuntimeError(detail or f"图像生成失败。日志：{RUNTIME / 'engine.log'}")
+                image = request("/view?" + urlencode(images[0]))
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with out.open("xb") as file:
+                    file.write(image)
+                return {"path": str(out), "width": width, "height": height, "seed": seed}
+            time.sleep(1)
+        stop()
+        raise TimeoutError("图像生成超时，请重试。")
+    finally:
+        if source:
+            (RUNTIME / "input" / source).unlink(missing_ok=True)

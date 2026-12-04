@@ -37,9 +37,9 @@ impl Engine {
         Ok(Self { child, output })
     }
 
-    fn request(&mut self, data: Value, progress: Channel<String>) -> Result<Value, String> {
+    fn request(&mut self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
         let input = self.child.stdin.as_mut().unwrap();
-        writeln!(input, "{}", json!({ "action": "studio_generate", "data": data }))
+        writeln!(input, "{}", json!({ "action": action, "data": data }))
             .and_then(|_| input.flush())
             .map_err(|e| format!("无法提交生成任务：{e}"))?;
         for line in self.output.by_ref().lines() {
@@ -61,6 +61,7 @@ struct Studio {
     temp: Option<tempfile::TempDir>,
     engine: Option<Engine>,
     latest: Option<PathBuf>,
+    latest_image: Option<PathBuf>,
     sequence: u64,
 }
 
@@ -84,7 +85,7 @@ async fn generate(
         let request = json!({
             "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "out": path
         });
-        let reply = match studio.engine.as_mut().unwrap().request(request, progress) {
+        let reply = match studio.engine.as_mut().unwrap().request("studio_generate", request, progress) {
             Ok(reply) => reply,
             Err(error) => {
                 studio.engine = None;
@@ -104,11 +105,40 @@ async fn generate(
     .map_err(|e| e.to_string())?
 }
 
-fn output_name(name: &str) -> Result<String, String> {
+#[tauri::command]
+async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<Studio>>();
+        let mut studio = state.lock().map_err(|e| e.to_string())?;
+        studio.sequence += 1;
+        let path = studio.temp.as_ref().unwrap().path().join(format!("image-{}.png", studio.sequence));
+        if studio.engine.is_none() {
+            studio.engine = Some(Engine::start(&studio.root)?);
+        }
+        data.as_object_mut().ok_or("图像请求格式错误。")?.insert("out".into(), json!(path));
+        let reply = match studio.engine.as_mut().unwrap().request("image_generate", data, progress) {
+            Ok(reply) => reply,
+            Err(error) => {
+                studio.engine = None;
+                return Err(error);
+            }
+        };
+        if reply["ok"] != true {
+            return Err(reply["error"].as_str().unwrap_or("图像生成失败。").into());
+        }
+        app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
+        if let Some(previous) = studio.latest_image.replace(path) {
+            let _ = fs::remove_file(previous);
+        }
+        Ok(reply)
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn output_name(name: &str, extension: &str) -> Result<String, String> {
     let name = name.trim();
     let mut file = name.to_owned();
-    if !file.to_ascii_lowercase().ends_with(".wav") {
-        file.push_str(".wav");
+    if !file.to_ascii_lowercase().ends_with(extension) {
+        file.push_str(extension);
     }
     let stem = &file[..file.len() - 4];
     let device = stem.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
@@ -128,17 +158,24 @@ fn output_name(name: &str) -> Result<String, String> {
 fn export(state: State<'_, Mutex<Studio>>, name: String) -> Result<PathBuf, String> {
     let studio = state.lock().map_err(|e| e.to_string())?;
     let preview = studio.latest.as_ref().ok_or("请先生成音效。")?;
-    export_wav(preview, &studio.root.join("Outputs"), &name)
+    export_media(preview, &studio.root.join("Outputs"), &name, ".wav")
 }
 
-fn export_wav(preview: &Path, folder: &Path, name: &str) -> Result<PathBuf, String> {
-    let name = output_name(name)?;
+#[tauri::command]
+fn export_image(state: State<'_, Mutex<Studio>>, name: String) -> Result<PathBuf, String> {
+    let studio = state.lock().map_err(|e| e.to_string())?;
+    let preview = studio.latest_image.as_ref().ok_or("请先生成图像。")?;
+    export_media(preview, &studio.root.join("Outputs"), &name, ".png")
+}
+
+fn export_media(preview: &Path, folder: &Path, name: &str, extension: &str) -> Result<PathBuf, String> {
+    let name = output_name(name, extension)?;
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let dest = folder.join(name);
     let mut source = fs::File::open(preview).map_err(|e| e.to_string())?;
     let mut target = OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
-            "已有同名 WAV，请换一个文件名。".into()
+            "已有同名文件，请换一个文件名。".into()
         } else {
             format!("无法导出：{e}")
         }
@@ -160,11 +197,12 @@ fn main() {
                 temp: Some(tempfile::Builder::new().prefix("bird-audio-").tempdir()?),
                 engine: None,
                 latest: None,
+                latest_image: None,
                 sequence: 0,
             }));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, export_image])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {
@@ -179,14 +217,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{export_wav, fs, output_name};
+    use super::{export_media, fs, output_name};
 
     #[test]
     fn validates_export_names() {
-        assert_eq!(output_name(" 脚步 ").unwrap(), "脚步.wav");
-        assert_eq!(output_name("hit.WAV").unwrap(), "hit.WAV");
+        assert_eq!(output_name(" 脚步 ", ".wav").unwrap(), "脚步.wav");
+        assert_eq!(output_name("hit.WAV", ".wav").unwrap(), "hit.WAV");
         for name in ["", ".wav", "../hit", "C:hit", "NUL.wav", "LPT²", "hit .wav"] {
-            assert!(output_name(name).is_err(), "{name}");
+            assert!(output_name(name, ".wav").is_err(), "{name}");
         }
     }
 
@@ -196,10 +234,10 @@ mod tests {
         let preview = temp.path().join("preview.wav");
         let folder = temp.path().join("Outputs");
         fs::write(&preview, b"RIFF sample").unwrap();
-        let saved = export_wav(&preview, &folder, "脚步").unwrap();
+        let saved = export_media(&preview, &folder, "脚步", ".wav").unwrap();
         assert_eq!(saved, folder.join("脚步.wav"));
         fs::write(&preview, b"RIFF replacement").unwrap();
-        assert!(export_wav(&preview, &folder, "脚步.wav").is_err());
+        assert!(export_media(&preview, &folder, "脚步.wav", ".wav").is_err());
         assert_eq!(fs::read(saved).unwrap(), b"RIFF sample");
     }
 }

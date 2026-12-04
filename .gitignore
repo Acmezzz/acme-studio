@@ -6,3 +6,5 @@ dist/
 src-tauri/target/
 *.exe
 src-tauri/gen/
+/Image Runtime/
+/acme-image-*/

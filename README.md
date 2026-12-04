@@ -1,6 +1,10 @@
-# BIRD Audio
+# Acme Studio
 
-双击 **BIRD Audio.exe**，在同一个窗口描述音效、填写可选的负面提示词、设置时长和采样步数，然后生成。试听满意后点「导出 WAV」，只填文件名，文件保存在工作台的 `Outputs` 文件夹。同名文件不会覆盖。未导出的预览会随程序关闭清理。
+双击 **Acme Studio.exe**，从顶栏进入「音效」或「图像」。在音效页描述声音、填写可选的负面提示词、设置时长和采样步数，然后生成。试听满意后点「导出 WAV」，只填文件名。WAV 和 PNG 都保存在工作台的 `Outputs` 文件夹，同名文件不会覆盖。
+
+图像页使用本地 MOSS-Image。文生图填写画面描述并选画幅。版式可以添加文字框和物体框，用百分比调整位置和宽高。改图选择一张参考图，填写编辑指令。生成结果可以预览并导出 PNG。
+
+同级的 `Image Runtime` 保存图像模型、Python 和内置的 ComfyUI 推理核心。Acme Studio 自己启动这个运行时，Comfy Desktop 可以卸载。相同类型的任务会复用已加载的模型。切换图像与音效时，工作台释放上一类任务的模型。
 
 提示词支持中文或英文。写具体的 **声源 → 动作或节奏 → 录音距离、空间和尾音**，例如「近距离录下木门锁扣合上的一声清脆咔哒，尾音很短」。负面提示词可以写「背景音乐、人声」。
 
@@ -24,4 +28,4 @@ CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标
 
 EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv`、`src`，以及上一级的 `MOSS-SoundEffect-v2.0` 模型目录。运行 `src\setup.cmd` 可补齐 MOSS 所需的依赖。它复用 `D:\AI\Anaconda\envs\pytorch` 的 PyTorch 和工作台已有的 TorchAudio。
 
-重新构建：安装 Node.js、Rust 和带 C++ 工具的 Visual Studio Build Tools，再运行 `src\build.ps1`。它会在工作台目录生成桌面 EXE 和 CLI EXE。
+重新构建时，使用 Node.js、Rust 和带 C++ 工具的 Visual Studio Build Tools 执行 `src\build.ps1`。它会生成桌面 EXE 和音效 CLI EXE。若要从现有的 Comfy Desktop 安装重新准备图像运行时，可用 Python 执行 `src\setup_image.py`，参数为原安装数据目录，默认是 `D:\Comfy-Desktop`。

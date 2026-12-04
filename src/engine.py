@@ -106,6 +106,9 @@ def check(path, request=None):
 
 def local_model(report):
     global _model
+    from image_engine import stop
+
+    stop()
     if _model is None:
         if not (MODEL_DIR / "model_index.json").is_file():
             raise FileNotFoundError(f"找不到 MOSS 模型：{MODEL_DIR}")
@@ -166,6 +169,18 @@ def generate(data, report, waveform=False):
 
 
 def dispatch(action, data, report):
+    global _model
+    if action == "image_generate":
+        from image_engine import generate as generate_image
+
+        if _model is not None:
+            import gc
+            import torch
+
+            _model = None
+            gc.collect()
+            torch.cuda.empty_cache()
+        return generate_image(data, report)
     if action == "generate":
         return generate(data, report)
     if action == "check":
