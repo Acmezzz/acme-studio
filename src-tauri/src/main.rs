@@ -185,6 +185,7 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
         let entry = new_entry(&studio.root, "png")?;
         let path = media_path(entry.path(), "png");
         let pixelate = data["mode"] == "pixelate";
+        let editing = data["mode"] == "edit";
         let title = if pixelate { data["title"].as_str().unwrap_or("4× 像素化") }
                     else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
@@ -194,6 +195,17 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
             if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
                 inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
             }
+        } else if let Some(references) = inputs.remove("references").filter(|_| editing) {
+            let references = references.as_array().ok_or("参考图列表格式错误。")?;
+            let resolved = references.iter().map(|image| {
+                if let Some(id) = image["id"].as_str() {
+                    Ok(json!({ "path": library_file(&studio.root, "png", id)? }))
+                } else {
+                    let data = image["data"].as_str().ok_or("参考图格式错误。")?;
+                    Ok(json!({ "data": data }))
+                }
+            }).collect::<Result<Vec<_>, String>>()?;
+            inputs.insert("references".into(), json!(resolved));
         }
         let action = if pixelate { "pixelate" } else { "image_generate" };
         let reply = studio.request(action, data, progress)?;

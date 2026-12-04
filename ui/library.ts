@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 export type LibraryItem = { id: string; title: string; created_at: number; path: string };
+export const imageDragType = 'application/x-acme-image-id';
 
 const search = document.querySelector<HTMLInputElement>('#library-search')!;
 const count = document.querySelector('#library-count')!;
@@ -47,7 +48,14 @@ export function resultLibrary<T extends LibraryItem>(
         thumb.loading = 'lazy';
         thumb.src = convertFileSrc(item.path);
         thumb.alt = '';
+        thumb.draggable = false;
         button.append(thumb);
+        button.draggable = true;
+        button.addEventListener('dragstart', event => {
+          if (!event.dataTransfer) return;
+          event.dataTransfer.effectAllowed = 'copy';
+          event.dataTransfer.setData(imageDragType, item.id);
+        });
       }
       const info = document.createElement('span');
       const title = document.createElement('strong');
@@ -89,6 +97,7 @@ export function resultLibrary<T extends LibraryItem>(
   }
 
   return {
+    get(id: string) { return items.get(id); },
     add(item: T) {
       items.set(item.id, item);
       if (!list.hidden) search.value = '';

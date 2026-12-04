@@ -121,7 +121,7 @@ def layout_prompt(prompt, boxes, width, height):
                       ensure_ascii=False)
 
 
-def workflow(mode, prompt, width, height, seed, source=None, *, negative_prompt=None, steps=None, slg=True):
+def workflow(mode, prompt, width, height, seed, sources=(), *, negative_prompt=None, steps=None, slg=True):
     graph = {}
 
     def node(kind, **inputs):
@@ -142,11 +142,12 @@ def workflow(mode, prompt, width, height, seed, source=None, *, negative_prompt=
         negative_prompt = f"nsfw, {NEGATIVE}" if editing else NEGATIVE
     if editing:
         unet = node("LoraLoaderModelOnly", model=unet, lora_name=adapter, strength_model=1.0)
-        image = node("LoadImage", image=source)
-        image = node("ImageScaleToTotalPixels", image=image, upscale_method="lanczos",
-                     megapixels=1.0, resolution_steps=16)
-        edit = {"clip": clip, "vae": vae, "edit_format": "Moss-Image-Edit",
-                "images.image_0": image, "image_strength": 1.0}
+        edit = {"clip": clip, "vae": vae, "edit_format": "Moss-Image-Edit", "image_strength": 1.0}
+        for index, source in enumerate(sources):
+            image = node("LoadImage", image=source)
+            edit[f"images.image_{index}"] = node(
+                "ImageScaleToTotalPixels", image=image, upscale_method="lanczos",
+                megapixels=1.0, resolution_steps=16)
         positive = node("TextEncodeMOSSImageEdit", prompt=prompt, **edit)
         negative = node("TextEncodeMOSSImageEdit", prompt=negative_prompt, **edit)
     else:
@@ -161,8 +162,7 @@ def workflow(mode, prompt, width, height, seed, source=None, *, negative_prompt=
     return graph, preview[0]
 
 
-def upload(image):
-    payload = b64decode(image, validate=True)
+def upload(payload):
     if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         ext, kind = "png", "image/png"
     elif payload.startswith(b"\xff\xd8\xff"):
@@ -200,12 +200,20 @@ def generate(data, report):
     seed = int(data["seed"]) if data.get("seed") is not None else secrets.randbits(32)
     if not 0 <= seed < 2**32:
         raise ValueError("种子超出范围。")
-    if mode == "edit" and not data.get("source"):
-        raise ValueError("请先选一张参考图。")
+    references = []
+    if mode == "edit":
+        references = data.get("references")
+        if references is None:
+            references = [{"data": data["source"]}] if data.get("source") else []
+        if not 1 <= len(references) <= 10:
+            raise ValueError("请选择 1 至 10 张参考图。")
     start(report)
-    source = upload(data["source"]) if mode == "edit" else None
+    sources = []
     try:
-        graph, preview = workflow(mode, prompt, width, height, seed, source,
+        for image in references:
+            payload = Path(image["path"]).read_bytes() if "path" in image else b64decode(image["data"], validate=True)
+            sources.append(upload(payload))
+        graph, preview = workflow(mode, prompt, width, height, seed, sources,
                                   negative_prompt=data.get("negative_prompt"), steps=steps,
                                   slg=data.get("slg", True))
         job = request("/prompt", {"prompt": graph})["prompt_id"]
@@ -229,5 +237,5 @@ def generate(data, report):
         stop()
         raise TimeoutError("图像生成超时，请重试。")
     finally:
-        if source:
+        for source in sources:
             (RUNTIME / "input" / source).unlink(missing_ok=True)

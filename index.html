@@ -34,7 +34,7 @@
         <div class="section-heading"><h2>生成音效</h2></div>
         <label for="prompt">声音描述</label>
         <textarea id="prompt" rows="3" aria-describedby="prompt-hint" spellcheck="false" required placeholder="One crisp wooden latch click as a door shuts, close mic, dry and short."></textarea>
-        <p id="prompt-hint" class="hint">中英文均可：先写声源，再写动作或节奏，最后补上距离、空间和尾音。</p>
+        <p id="prompt-hint" class="hint">中英文均可。工作台建议先描述声源和动作，再按需要补充节奏、距离或尾音。</p>
         <div class="examples" aria-label="提示词示例"><span>填入示例</span>
           <button type="button" data-example="click">界面点击</button>
           <button type="button" data-example="steps">砂石脚步</button>
@@ -81,10 +81,16 @@
             <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
           </div>
           <div id="image-source-field" class="negative-field" hidden>
-            <label for="image-source" id="image-source-label">参考图</label>
-            <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp">
-            <p class="hint" id="pixel-source-name" hidden></p>
-            <img id="source-preview" alt="输入图像" hidden>
+            <div class="source-heading">
+              <label for="image-source" id="image-source-label">参考图</label>
+              <span class="format" id="source-count"></span>
+            </div>
+            <div class="source-drop" id="image-source-drop">
+              <button id="pick-source" type="button">添加图片</button>
+              <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+              <p class="hint" id="source-hint">可拖入左侧成品</p>
+            </div>
+            <ul id="source-list" aria-label="已选图像"></ul>
           </div>
           <div id="pixel-options" hidden>
             <label class="image-slg"><input id="pixel-clarity" type="checkbox" role="switch" checked> 清晰度优化</label>
@@ -101,7 +107,7 @@
               <div>
                 <label for="image-ratio">画幅比例</label>
                 <select id="image-ratio">
-                  <option value="source" hidden disabled>跟随参考图</option>
+                  <option value="source" hidden disabled>跟随参考图 1</option>
                   <option value="1:1" selected>1:1 正方形</option>
                   <option value="2:3">2:3 竖幅</option>
                   <option value="3:2">3:2 横幅</option>
@@ -131,6 +137,7 @@
                 <button type="button" data-add-box="object">+ 物体框</button>
               </div>
               <p class="hint">拖动框移动，拖动右下角缩放。</p>
+              <select id="layout-selection" aria-label="选择版式框" hidden></select>
               <div id="layout-items"></div>
             </fieldset>
           </fieldset>
@@ -156,6 +163,7 @@
           </div>
           <div class="preview-footer">
             <button id="open-viewer" type="button" disabled>查看大图</button>
+            <button id="edit-from-result" type="button" disabled>用作参考</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button class="outline" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
