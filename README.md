@@ -6,6 +6,8 @@
 
 桌面版调用 [MOSS SoundEffect v2.0 官方管线](https://github.com/OpenMOSS/MOSS-TTS/tree/main/moss_soundeffect_v2)。时长 0.1–30 秒，默认 10 秒；采样步数 50–150，默认 100。其余生成设置沿用官方默认值（CUDA / BF16、CFG 4、sigma shift 5、种子 0）。输出为 48 kHz 单声道、16 位 PCM WAV。首次生成加载本地模型，之后复用。官方管线对固定长度做采样后再按时长裁切，填短时长未必会缩短等待时间。
 
+工作台以 BF16 逐个加载 DiT 权重，避免在系统内存里创建整份 FP32 模型副本，音频解码器保留 FP32。文本编码、采样和解码各自只把当前使用的模型搬到显卡；阶段切换需要传输权重。
+
 ## 给 AI 或脚本调用
 
 桌面和 CLI 共享同一套 Python 引擎。以下是在工作台目录执行的 PowerShell 示例：

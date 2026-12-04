@@ -1,0 +1,49 @@
+"""Memory-conscious loading for the pinned MOSS SoundEffect v2 pipeline."""
+
+import json
+
+import torch
+from moss_soundeffect_v2 import MossSoundEffectPipeline
+from moss_soundeffect_v2.diffsynth.models.utils import (
+    init_weights_on_device,
+    load_state_dict_from_safetensors,
+)
+from moss_soundeffect_v2.diffsynth.pipelines.wan_audio import (
+    DAC,
+    Qwen3TextEncoder,
+    WanAudioModel,
+    WanAudioPipeline,
+    _convert_hf_dit_state_dict,
+)
+
+
+def load_dit(config, weights):
+    # Make only the parameters empty; keep the calculated RoPE buffers intact.
+    with init_weights_on_device():
+        dit = WanAudioModel.from_config(config)
+    state = load_state_dict_from_safetensors(str(weights), torch_dtype=torch.bfloat16)
+    dit.load_state_dict(_convert_hf_dit_state_dict(state), assign=True)
+    return dit.eval().requires_grad_(False)
+
+
+def load_pipeline(model_dir, report):
+    index = json.loads((model_dir / "model_index.json").read_text(encoding="utf-8"))
+    scheduler = json.loads((model_dir / "scheduler/scheduler_config.json").read_text(encoding="utf-8"))
+    dit_config = json.loads((model_dir / "transformer/config.json").read_text(encoding="utf-8"))
+    pipe = WanAudioPipeline(tokenizer_path=str(model_dir / "tokenizer"), flow_shift=scheduler["shift"])
+
+    # The upstream DAC loader copies the checkpoint on CPU, so load it first.
+    report("正在加载本地模型 · 音频解码器…")
+    pipe.vae = DAC.load(str(model_dir / "vae/vae_128d_48k.pth"))
+    report("正在加载本地模型 · DiT（BF16）…")
+    pipe.dit = load_dit(dit_config, model_dir / "transformer/diffusion_pytorch_model.safetensors")
+    report("正在加载本地模型 · 文本编码器…")
+    pipe.text_encoder = Qwen3TextEncoder(str(model_dir / "text_encoder"))
+    pipe.prompter.fetch_models(pipe.text_encoder)
+    pipe.audio_latent_dim = dit_config["in_dim"]
+    pipe.num_samples_division_factor = pipe.vae.hop_length
+    pipe.dit_variant = index["dit_variant"]
+    # Each inference stage moves only the component it uses to CUDA.
+    pipe.vram_management_enabled = True
+    pipe.eval().requires_grad_(False)
+    return MossSoundEffectPipeline(pipe, index["sample_rate"], index["max_inference_seconds"])

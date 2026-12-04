@@ -114,11 +114,12 @@ def local_model(report):
         # Match the upstream inference script; skip Triton compilation on Windows.
         os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")
         import torch
-        from moss_soundeffect_v2 import MossSoundEffectPipeline
 
         if not torch.cuda.is_available():
             raise ValueError("CUDA 不可用，请检查 NVIDIA 驱动和 PyTorch 环境。")
-        _model = MossSoundEffectPipeline.from_pretrained(MODEL_DIR)
+        from moss_loader import load_pipeline
+
+        _model = load_pipeline(MODEL_DIR, report)
     return _model
 
 
