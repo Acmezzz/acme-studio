@@ -176,7 +176,7 @@ def enhance_prompt(prompt, report):
         "1": {"class_type": "CLIPLoader", "inputs": {
             "clip_name": Path(MODELS[1]).name, "type": "moss_image", "device": "default"}},
         "2": {"class_type": "TextGenerateV2", "inputs": {
-            **settings, "clip": ["1", 0], "prompt": prompt, "system_prompt": system}},
+            **settings, "thinking": True, "clip": ["1", 0], "prompt": prompt, "system_prompt": system}},
         "3": {"class_type": "PreviewAny", "inputs": {"source": ["2", 0]}},
     }
     result = run_workflow(graph, "3", report, "正在增强提示词…")

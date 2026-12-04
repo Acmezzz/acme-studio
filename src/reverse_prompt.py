@@ -75,7 +75,7 @@ def prepare_image(source, target):
 def text_graph(system, prompt, images, *, max_length):
     inputs = {
         "clip": ["1", 0], "prompt": prompt, "system_prompt": system,
-        "thinking": False, "max_length": max_length, "sampling_mode": "off",
+        "thinking": True, "max_length": max_length, "sampling_mode": "off",
     }
     graph = {
         "1": {"class_type": "CLIPLoader", "inputs": {
@@ -139,8 +139,8 @@ def reverse(data, report):
                      "In facts, name the visible traits already matching and the most significant differences, "
                      "with the direction of change needed to match image 1.")
     evidence = output_object(
-        run_workflow(text_graph(ANALYST, analysis + "\n" + preset, images, max_length=1250),
-                     "3", report, "正在分析图像…", timeout=300),
+        run_workflow(text_graph(ANALYST, analysis + "\n" + preset, images, max_length=4096),
+                     "3", report, "正在分析图像…"),
         {"facts"},
     )
     if not isinstance(evidence["facts"], str) or not evidence["facts"].strip():
@@ -148,8 +148,8 @@ def reverse(data, report):
     request = {"task": task, "artist_preset": preset, "new_subject": subject, "old_prompt": old_prompt,
                "visual_evidence": evidence, "reference_width": sizes[0][0], "reference_height": sizes[0][1]}
     draft = output_object(
-        run_workflow(text_graph(WRITER, json.dumps(request, ensure_ascii=False), [], max_length=2200),
-                     "3", report, "正在撰写中英文提示词…", timeout=300),
+        run_workflow(text_graph(WRITER, json.dumps(request, ensure_ascii=False), [], max_length=6144),
+                     "3", report, "正在撰写中英文提示词…"),
         {"zh", "en"},
     )
     result = {}
