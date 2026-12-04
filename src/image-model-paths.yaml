@@ -1,0 +1,7 @@
+acme:
+  base_path: ../../Models/MOSS-Image
+  is_default: true
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  vae: vae
+  loras: loras

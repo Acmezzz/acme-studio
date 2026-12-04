@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from pixel4x.model import LEGACY_MODEL_OPTIONS, MODEL_KINDS, SCALE, JointModel, padding
 
 
-CHECKPOINT = Path(__file__).resolve().parents[1] / "Models/pixel4x.pt"
+CHECKPOINT = Path(__file__).resolve().parents[2] / "Models/pixel4x.pt"
 
 
 def load_model(checkpoint=CHECKPOINT):

@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_DIR = ROOT.parent / "MOSS-SoundEffect-v2.0"
+MODEL_DIR = ROOT.parent / "Models/MOSS-SoundEffect-v2.0"
 DEFAULTS = {
     "prompt": "", "negative_prompt": "", "duration": 10.0, "steps": 100,
     "seed": 0, "count": 1, "out": "",

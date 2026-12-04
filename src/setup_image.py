@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
-from image_engine import MODELS, RUNTIME
+from image_engine import MODEL_DIR, MODELS, RUNTIME
 
 
 def link_file(source, target):
@@ -22,7 +22,7 @@ def setup(desktop):
     shared = desktop / "ComfyUI-Shared/models"
     packages = install / "ComfyUI/.venv/Lib/site-packages"
     for path in [install / "standalone-env/python.exe", packages / "torch/__init__.py",
-                 *(shared / name for name in MODELS)]:
+                 *((MODEL_DIR / name) if (MODEL_DIR / name).is_file() else (shared / name) for name in MODELS)]:
         if not path.is_file():
             raise FileNotFoundError(path)
     if RUNTIME.exists():
@@ -40,9 +40,10 @@ def setup(desktop):
         with ZipFile(archive) as files:
             files.extractall(stage / "core")
         for name in MODELS:
-            target = stage / "models" / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            link_file(shared / name, target)
+            target = MODEL_DIR / name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                link_file(shared / name, target)
         stage.rename(RUNTIME)
 
 

@@ -17,6 +17,8 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "Image Runtime"
+MODEL_DIR = ROOT.parent / "Models/MOSS-Image"
+MODEL_PATHS_CONFIG = ROOT / "src/image-model-paths.yaml"
 MODELS = (
     "diffusion_models/moss_image_sft_int8_convrot.safetensors",
     "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
@@ -63,6 +65,9 @@ def start(report):
     core = RUNTIME / "core"
     if not python.is_file():
         raise FileNotFoundError("找不到内置图像引擎。请保留 Studio 旁的 Image Runtime 文件夹。")
+    for name in MODELS:
+        if not (MODEL_DIR / name).is_file():
+            raise FileNotFoundError(f"找不到 MOSS-Image 权重：{MODEL_DIR / name}")
     with socket.socket() as port_socket:
         port_socket.bind(("127.0.0.1", 0))
         port = port_socket.getsockname()[1]
@@ -73,7 +78,8 @@ def start(report):
         environment = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
         _process = subprocess.Popen(
             [str(python), "-s", "-B", str(core / "main.py"), "--listen", "127.0.0.1",
-             "--port", str(port), "--base-directory", str(RUNTIME), "--offline", "--disable-assets",
+             "--port", str(port), "--base-directory", str(RUNTIME),
+             "--extra-model-paths-config", str(MODEL_PATHS_CONFIG), "--offline", "--disable-assets",
              "--disable-auto-launch", "--disable-all-custom-nodes"],
             cwd=core, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             creationflags=flags, env=environment,

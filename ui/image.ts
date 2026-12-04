@@ -1,5 +1,5 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { resultLibrary, type LibraryItem } from './library';
+import { resultLibrary, showLibrary, type LibraryItem } from './library';
 
 function el<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -29,6 +29,13 @@ const layout = el('layout-items');
 const board = el('layout-board');
 const status = el('image-status');
 const output = el<HTMLImageElement>('image-output');
+const viewer = el<HTMLDialogElement>('image-viewer');
+const viewerImage = el<HTMLImageElement>('viewer-image');
+const viewerStage = el('viewer-stage');
+const zoomButton = el<HTMLButtonElement>('viewer-zoom');
+const prevButton = el<HTMLButtonElement>('viewer-prev');
+const nextButton = el<HTMLButtonElement>('viewer-next');
+const openViewerButton = el<HTMLButtonElement>('open-viewer');
 const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
@@ -62,6 +69,7 @@ workspace.forEach(button => button.addEventListener('click', () => {
   const image = button.dataset.workspace === 'image';
   el('sound-workspace').hidden = image;
   el('image-workspace').hidden = !image;
+  showLibrary(image);
   workspace.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
 }));
 
@@ -316,14 +324,54 @@ function showPreview(item: Preview) {
   output.hidden = false;
   el('image-empty').hidden = true;
   el('image-size').textContent = `${item.width} × ${item.height}`;
+  openViewerButton.disabled = false;
   name.value = (item.pixelated ? 'pixel-' : 'image-') + Date.now();
   exportButton.disabled = pixelButton.disabled = busy;
   message(el('image-result-status'), '');
+  if (viewer.open) updateViewer(item);
+}
+
+function setActualSize(actualSize: boolean) {
+  viewerStage.classList.toggle('actual-size', actualSize);
+  zoomButton.setAttribute('aria-pressed', String(actualSize));
+  zoomButton.textContent = actualSize ? '适合窗口' : '100%';
+  viewerStage.scrollTo(0, 0);
+}
+
+function updateViewer(item: Preview) {
+  viewerImage.src = convertFileSrc(item.path);
+  viewerImage.classList.toggle('pixelated', Boolean(item.pixelated));
+  el('viewer-title').textContent = item.title;
+  el('viewer-size').textContent = `${item.width} × ${item.height}`;
+  prevButton.disabled = !library.hasNeighbor(-1);
+  nextButton.disabled = !library.hasNeighbor(1);
+  viewerStage.scrollTo(0, 0);
+}
+
+function openViewer() {
+  if (!preview || viewer.open) return;
+  setActualSize(false);
+  updateViewer(preview);
+  viewer.showModal();
 }
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
   `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
-  error => message(el('image-result-status'), error, true));
+  error => message(el('image-result-status'), error, true), openViewer);
+
+openViewerButton.addEventListener('click', openViewer);
+output.addEventListener('dblclick', openViewer);
+el('viewer-close').addEventListener('click', () => viewer.close());
+prevButton.addEventListener('click', () => library.move(-1));
+nextButton.addEventListener('click', () => library.move(1));
+zoomButton.addEventListener('click', () => setActualSize(!viewerStage.classList.contains('actual-size')));
+viewer.addEventListener('keydown', event => {
+  if (viewerStage.classList.contains('actual-size')) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    library.move(event.key === 'ArrowLeft' ? -1 : 1);
+  }
+});
 
 pixelButton.addEventListener('click', () => {
   if (!preview || busy) return;

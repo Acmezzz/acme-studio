@@ -4,11 +4,11 @@
 
 图像页使用本地 MOSS-Image。填入正向提示词后，可修改预填的负向提示词、切换 SLG、设置迭代次数，以及选画幅或直接输入宽高（16 像素的倍数）。版式可以拖动文字框和物体框，拖右下角缩放，也能用百分比字段微调。换画幅时，每个框保留相对位置和大小。改图时选择一张参考图，再填写编辑指令，输出默认跟随参考图比例。生成结果可以预览并导出 PNG。
 
-「4× 像素化」可以打开本地图，也可以从成品预览直接选图。清晰度优化和最邻近放大默认开启。图像先降到四分之一宽高，再用最邻近放大到原尺寸并保存为 PNG。关闭放大即可保存小图，宽高不能整除时向上取整。运行需要工作台旁的 `Models/pixel4x.pt`。
+「4× 像素化」可以打开本地图，也可以从成品预览直接选图。清晰度优化和最邻近放大默认开启。图像先降到四分之一宽高，再用最邻近放大到原尺寸并保存为 PNG。关闭放大即可保存小图，宽高不能整除时向上取整。
 
-图像和音效会自动加入成品列表，保存在工作台的 `Library` 文件夹，关闭后也能继续查看。选中要交付的成品，再点导出，就会将副本保存到 `Outputs`。
+图像和音效会自动加入左侧成品列表，保存在工作台的 `Library` 文件夹。列表可按描述搜索。双击缩略图或图像预览可打开大图。大图支持适合窗口、100% 和前后切换。选中要交付的成品，再点导出，就会将副本保存到 `Outputs`。
 
-同级的 `Image Runtime` 保存图像模型、Python 和内置的 ComfyUI 推理核心。Acme Studio 自己启动这个运行时，Comfy Desktop 可以卸载。相同类型的任务会复用已加载的模型。切换图像与音效时，工作台释放上一类任务的模型。
+上一级 `Models` 统一存放 `MOSS-Image`、`MOSS-SoundEffect-v2.0` 和 `pixel4x.pt`。同级的 `Image Runtime` 保存 Python 和内置的 ComfyUI 推理核心。Acme Studio 自己启动这个运行时，Comfy Desktop 可以卸载。相同类型的任务会复用已加载的模型。切换图像与音效时，工作台释放上一类任务的模型。
 
 提示词支持中文或英文。写具体的 **声源 → 动作或节奏 → 录音距离、空间和尾音**，例如「近距离录下木门锁扣合上的一声清脆咔哒，尾音很短」。负面提示词可以写「背景音乐、人声」。
 
@@ -30,6 +30,6 @@ CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标
 
 ## 环境与构建
 
-EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv`、`src`，以及上一级的 `MOSS-SoundEffect-v2.0` 模型目录。运行 `src\setup.cmd` 可补齐 MOSS 所需的依赖。它复用 `D:\AI\Anaconda\envs\pytorch` 的 PyTorch 和工作台已有的 TorchAudio。
+EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv` 和 `src`，以及上一级的 `Models` 目录。运行 `src\setup.cmd` 可补齐 MOSS 所需的依赖。它复用 `D:\AI\Anaconda\envs\pytorch` 的 PyTorch 和工作台已有的 TorchAudio。
 
 重新构建时，使用 Node.js、Rust 和带 C++ 工具的 Visual Studio Build Tools 执行 `src\build.ps1`。它会生成桌面 EXE 和音效 CLI EXE。若要从现有的 Comfy Desktop 安装重新准备图像运行时，可用 Python 执行 `src\setup_image.py`，参数为原安装数据目录，默认是 `D:\Comfy-Desktop`。

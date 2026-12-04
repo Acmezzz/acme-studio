@@ -15,7 +15,16 @@
         </nav>
       </div>
     </header>
-    <main class="frame" id="sound-workspace">
+    <div class="frame studio-shell">
+      <aside class="card library-sidebar" aria-labelledby="library-title">
+        <div class="section-heading"><h2 id="library-title">成品列表</h2><span class="format" id="library-count"></span></div>
+        <input type="search" id="library-search" placeholder="搜索成品" aria-label="搜索成品">
+        <p class="hint" id="library-empty" role="status">正在读取成品…</p>
+        <div class="result-list" id="sound-library" aria-label="音效成品"></div>
+        <div class="result-list" id="image-library" aria-label="图像成品" hidden></div>
+      </aside>
+      <div class="studio-content">
+    <main id="sound-workspace">
       <div class="intro">
         <h1>音效工作台</h1>
         <p>为游戏制作短音效与环境声。</p>
@@ -58,14 +67,10 @@
         </div>
         <p id="result" class="status" role="status"></p>
         <audio id="audio" preload="metadata"></audio>
-        <section class="library-section" aria-labelledby="sound-library-title">
-          <h3 id="sound-library-title">成品列表</h3>
-          <div class="result-list" id="sound-library" hidden></div>
-        </section>
       </section>
     </main>
 
-    <main class="frame" id="image-workspace" hidden>
+    <main id="image-workspace" hidden>
       <div class="intro"><h1>图像工作台</h1></div>
       <div class="image-workbench">
         <form id="image-form" class="card">
@@ -146,22 +151,33 @@
             <h2 id="image-result-heading">预览</h2><span class="format" id="image-size"></span>
           </div>
           <div class="image-preview">
-            <p id="image-empty">生成的图像会显示在这里</p>
-            <img id="image-output" alt="生成结果" hidden>
+            <p id="image-empty">生成图像，或从左侧选取成品。</p>
+            <img id="image-output" alt="成品预览" title="双击查看大图" hidden>
           </div>
           <div class="preview-footer">
+            <button id="open-viewer" type="button" disabled>查看大图</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button class="outline" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
           <p id="image-result-status" class="status" role="status"></p>
-          <section class="library-section" aria-labelledby="image-library-title">
-            <h3 id="image-library-title">成品列表</h3>
-            <div class="result-list" id="image-library" hidden></div>
-          </section>
         </section>
       </div>
     </main>
+      </div>
+    </div>
 
+    <dialog id="image-viewer" aria-labelledby="viewer-title">
+      <div class="viewer-heading">
+        <div class="viewer-info"><h2 id="viewer-title">图像预览</h2><span class="format" id="viewer-size"></span></div>
+        <div class="viewer-actions">
+          <button id="viewer-prev" type="button" aria-label="上一张" title="上一张（←）">←</button>
+          <button id="viewer-next" type="button" aria-label="下一张" title="下一张（→）">→</button>
+          <button id="viewer-zoom" type="button" aria-pressed="false">100%</button>
+          <button id="viewer-close" type="button" autofocus>关闭</button>
+        </div>
+      </div>
+      <div class="viewer-stage" id="viewer-stage"><img id="viewer-image" alt="成品大图" draggable="false"></div>
+    </dialog>
     <dialog id="export-dialog" aria-labelledby="export-heading">
       <form id="export">
         <h2 id="export-heading">导出 WAV</h2>

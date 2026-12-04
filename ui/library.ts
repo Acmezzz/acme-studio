@@ -2,12 +2,27 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 export type LibraryItem = { id: string; title: string; created_at: number; path: string };
 
+const search = document.querySelector<HTMLInputElement>('#library-search')!;
+const count = document.querySelector('#library-count')!;
+const empty = document.querySelector('#library-empty')!;
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+export function showLibrary(image: boolean) {
+  document.getElementById('sound-library')!.hidden = image;
+  document.getElementById('image-library')!.hidden = !image;
+  search.value = '';
+  search.dispatchEvent(new Event('input'));
+}
+
 export function resultLibrary<T extends LibraryItem>(
   kind: 'png' | 'wav', list: HTMLElement, detail: (item: T) => string,
-  show: (item: T) => void, showError: (error: string) => void,
+  show: (item: T) => void, showError: (error: string) => void, open?: () => void,
 ) {
   const items = new Map<string, T>();
   let selected = '';
+  let loading = true;
+  let failed = false;
+  let visible: T[] = [];
 
   function select(item: T) {
     selected = item.id;
@@ -19,7 +34,9 @@ export function resultLibrary<T extends LibraryItem>(
 
   function render() {
     const newest = [...items.values()].sort((a, b) => b.created_at - a.created_at);
-    list.replaceChildren(...newest.map(item => {
+    const query = search.value.trim().toLocaleLowerCase();
+    visible = newest.filter(item => item.title.toLocaleLowerCase().includes(query));
+    list.replaceChildren(...visible.map(item => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.result = item.id;
@@ -36,27 +53,56 @@ export function resultLibrary<T extends LibraryItem>(
       const title = document.createElement('strong');
       title.textContent = item.title;
       const subtitle = document.createElement('small');
-      subtitle.textContent = detail(item) + ' · ' + new Date(item.created_at).toLocaleString();
+      subtitle.textContent = detail(item) + ' · ' + dateFormat.format(item.created_at);
       info.append(title, subtitle);
       button.append(info);
       button.addEventListener('click', () => select(item));
+      if (open) button.addEventListener('dblclick', open);
       return button;
     }));
-    list.hidden = !newest.length;
+    if (!list.hidden) {
+      count.textContent = query ? `${visible.length} / ${newest.length}` : String(newest.length);
+      empty.textContent = loading ? '正在读取成品…'
+        : failed ? '成品列表读取失败。'
+        : query ? '没有匹配的成品。' : '生成或处理的成品会出现在这里。';
+      empty.toggleAttribute('hidden', visible.length > 0);
+    }
     return newest[0];
   }
 
+  search.addEventListener('input', () => { if (!list.hidden) render(); });
   void invoke<T[]>('list_results', { kind }).then(saved => {
     for (const item of saved) if (!items.has(item.id)) items.set(item.id, item);
+    loading = false;
     const newest = render();
     if (!selected && newest) select(newest);
-  }).catch(error => showError('无法读取成品列表：' + String(error)));
+  }).catch(error => {
+    loading = false;
+    failed = true;
+    render();
+    showError('无法读取成品列表：' + String(error));
+  });
+
+  function neighbor(offset: number) {
+    const index = visible.findIndex(item => item.id === selected);
+    return index < 0 ? undefined : visible[index + offset];
+  }
 
   return {
     add(item: T) {
       items.set(item.id, item);
+      if (!list.hidden) search.value = '';
       render();
       select(item);
+      if (!list.hidden) list.scrollTop = 0;
+    },
+    hasNeighbor(offset: number) { return Boolean(neighbor(offset)); },
+    move(offset: number) {
+      const item = neighbor(offset);
+      if (item) {
+        select(item);
+        list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+      }
     },
   };
 }
