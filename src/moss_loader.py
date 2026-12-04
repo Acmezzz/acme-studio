@@ -5,10 +5,7 @@ from itertools import chain
 
 import torch
 from moss_soundeffect_v2 import MossSoundEffectPipeline
-from moss_soundeffect_v2.diffsynth.models.utils import (
-    init_weights_on_device,
-    load_state_dict_from_safetensors,
-)
+from moss_soundeffect_v2.diffsynth.models.utils import init_weights_on_device
 from moss_soundeffect_v2.diffsynth.pipelines.wan_audio import (
     DAC,
     Qwen3TextEncoder,
@@ -16,6 +13,10 @@ from moss_soundeffect_v2.diffsynth.pipelines.wan_audio import (
     WanAudioPipeline,
     _convert_hf_dit_state_dict,
 )
+from safetensors import safe_open
+
+
+DIT_FP32_PREFIXES = ("condition_embedder.time_embedder.", "condition_embedder.time_proj.")
 
 
 class CachedWanAudioPipeline(WanAudioPipeline):
@@ -55,7 +56,12 @@ def load_dit(config, weights):
     # Make only the parameters empty; keep the calculated RoPE buffers intact.
     with init_weights_on_device():
         dit = WanAudioModel.from_config(config)
-    state = load_state_dict_from_safetensors(str(weights), torch_dtype=torch.bfloat16)
+    # The official pipeline evaluates the timestep embedding in FP32.
+    with safe_open(str(weights), framework="pt", device="cpu") as checkpoint:
+        state = {}
+        for name in checkpoint.keys():
+            dtype = torch.float32 if name.startswith(DIT_FP32_PREFIXES) else torch.bfloat16
+            state[name] = checkpoint.get_tensor(name).to(dtype)
     dit.load_state_dict(_convert_hf_dit_state_dict(state), assign=True)
     return dit.eval().requires_grad_(False)
 
@@ -63,14 +69,18 @@ def load_dit(config, weights):
 def load_pipeline(model_dir, report):
     index = json.loads((model_dir / "model_index.json").read_text(encoding="utf-8"))
     scheduler = json.loads((model_dir / "scheduler/scheduler_config.json").read_text(encoding="utf-8"))
-    dit_config = json.loads((model_dir / "transformer/config.json").read_text(encoding="utf-8"))
+    transformer = model_dir / "transformer"
+    dit_config = json.loads((transformer / "config.json").read_text(encoding="utf-8"))
+    dit_weights = transformer / "diffusion_pytorch_model.bf16-fp32.safetensors"
+    if not dit_weights.is_file():
+        dit_weights = transformer / "diffusion_pytorch_model.safetensors"
     pipe = CachedWanAudioPipeline(tokenizer_path=str(model_dir / "tokenizer"), flow_shift=scheduler["shift"])
 
     # The upstream DAC loader copies the checkpoint on CPU, so load it first.
     report("正在加载本地模型 · 音频解码器…")
     pipe.vae = DAC.load(str(model_dir / "vae/vae_128d_48k.pth"))
-    report("正在加载本地模型 · DiT（BF16）…")
-    pipe.dit = load_dit(dit_config, model_dir / "transformer/diffusion_pytorch_model.safetensors")
+    report("正在加载本地模型 · DiT…")
+    pipe.dit = load_dit(dit_config, dit_weights)
     report("正在加载本地模型 · 文本编码器…")
     pipe.text_encoder = Qwen3TextEncoder(str(model_dir / "text_encoder"))
     pipe.prompter.fetch_models(pipe.text_encoder)
