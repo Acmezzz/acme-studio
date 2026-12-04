@@ -170,9 +170,9 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
-    if action in ("image_generate", "generate", "studio_generate") and "pixelate" in sys.modules:
+    if action in ("image_generate", "image_reverse", "generate", "studio_generate") and "pixelate" in sys.modules:
         sys.modules["pixelate"].release_gpu()
-    if action in ("image_generate", "pixelate"):
+    if action in ("image_generate", "image_reverse", "pixelate"):
         if _model is not None:
             import gc
             import torch
@@ -180,6 +180,10 @@ def dispatch(action, data, report):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
+        if action == "image_reverse":
+            from reverse_prompt import reverse
+
+            return reverse(data, report)
         if action == "pixelate":
             from image_engine import stop
             stop()

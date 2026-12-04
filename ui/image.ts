@@ -2,6 +2,8 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { runBatch } from './batch';
 import { alignment, lockedSizes, maxArea, maxSide, megapixel, minArea } from './image-size';
 import { imageDragType, resultLibrary, showLibrary, type LibraryItem } from './library';
+import { encodeImage } from './image-source';
+import { initReverse } from './reverse';
 
 function el<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -52,6 +54,7 @@ const openViewerButton = el<HTMLButtonElement>('open-viewer');
 const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
 const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
+const reverseButton = el<HTMLButtonElement>('reverse-from-result');
 const clarity = el<HTMLInputElement>('pixel-clarity');
 const restoreSize = el<HTMLInputElement>('pixel-restore-size');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
@@ -64,7 +67,7 @@ let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
 let pixelSource: ImageSource | undefined;
-const resultActions = [exportButton, pixelButton];
+const resultActions = [exportButton, pixelButton, reverseButton];
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, count: count.value, slg: slg.checked,
@@ -82,10 +85,10 @@ function message(target: HTMLElement, text: string, error = false) {
 }
 
 workspace.forEach(button => button.addEventListener('click', () => {
-  const image = button.dataset.workspace === 'image';
-  el('sound-workspace').hidden = image;
-  el('image-workspace').hidden = !image;
-  showLibrary(image);
+  const next = button.dataset.workspace;
+  for (const pane of ['sound', 'image', 'reverse']) el(pane + '-workspace').hidden = pane !== next;
+  const image = next !== 'sound';
+  if (el('image-library').hidden === image) showLibrary(image);
   workspace.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
 }));
 
@@ -400,15 +403,6 @@ boxSelection.addEventListener('change', () => {
 syncSizeControls();
 updateCanvasSize();
 
-function encodeImage(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1]);
-    reader.onerror = () => reject(new Error('无法读取参考图。'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function showPreview(item: Preview | undefined) {
   preview = item;
   syncReuseButton();
@@ -487,7 +481,24 @@ const library = resultLibrary('png', el('image-library'), (item: Preview) =>
   `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true), item => {
     if (pixelSource && !(pixelSource.input instanceof File) && pixelSource.input.id === item.id) setSource();
-  }, () => !busy, openViewer);
+    reverse.forget(item.id);
+  }, () => !busy && !reverse.isBusy(), openViewer);
+
+const reverse = initReverse(library.get, () => preview, (positive, suggestedNegative) => {
+  if (busy) return false;
+  workspace[1].click();
+  document.querySelector<HTMLButtonElement>('[data-mode="text"]')!.click();
+  selectPane('settings');
+  prompt.value = positive;
+  enhance.checked = false;
+  if (suggestedNegative !== undefined) negative.value = suggestedNegative;
+  prompt.focus();
+  return true;
+});
+
+reverseButton.addEventListener('click', () => {
+  if (preview && !busy) reverse.open(preview);
+});
 
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
 

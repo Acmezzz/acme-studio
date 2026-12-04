@@ -269,6 +269,34 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
     }).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn reverse_image(app: AppHandle, mut data: Value, progress: Channel<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let studio = app.state::<Studio>();
+        let images = data["images"].as_array_mut().ok_or("请选择参考图。")?;
+        if !(1..=2).contains(&images.len()) {
+            return Err("请选择一至两张图。".into());
+        }
+        for source in images {
+            *source = if let Some(id) = source["id"].as_str() {
+                json!({ "path": library_file(&studio.root, "png", id)? })
+            } else {
+                let encoded = source["encoded"].take();
+                if !encoded.as_str().is_some_and(|value| value.len() <= 28 * 1024 * 1024) {
+                    return Err("单张本地图像不能超过 20 MB。".into());
+                }
+                json!({ "encoded": encoded })
+            };
+        }
+        let input = studio.root.join("Image Runtime/input");
+        fs::create_dir_all(&input).map_err(|e| e.to_string())?;
+        let scratch = tempfile::Builder::new().prefix("reverse-").tempdir_in(&input)
+            .map_err(|e| e.to_string())?;
+        data["scratch"] = json!(scratch.path());
+        studio.request("image_reverse", data, progress)
+    }).await.map_err(|e| e.to_string())?
+}
+
 fn embedded_prompts(path: &Path) -> Option<Value> {
     let file = BufReader::new(fs::File::open(path).ok()?);
     let png = png::Decoder::new(file).read_info().ok()?;
@@ -365,7 +393,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, cancel_generation, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, reverse_image, cancel_generation, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

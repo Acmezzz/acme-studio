@@ -18,9 +18,10 @@ RUNTIME = ROOT / "Image Runtime"
 TEXT_TEMPLATE = RUNTIME / "python/Lib/site-packages/comfyui_workflow_templates_json/templates/image_moss_image_t2i.json"
 MODEL_DIR = ROOT.parent / "Models/MOSS-Image"
 MODEL_PATHS_CONFIG = ROOT / "src/image-model-paths.yaml"
+ENCODER = "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors"
 MODELS = (
     "diffusion_models/moss_image_sft_int8_convrot.safetensors",
-    "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+    ENCODER,
     "vae/flux2-vae.safetensors",
 )
 MIN_AREA = 512 ** 2
@@ -55,17 +56,17 @@ def request(path, data=None):
         raise RuntimeError(f"图像引擎拒绝了请求：{details[:1400]}") from None
 
 
-def start(report):
+def start(report, models=MODELS):
     global _process, _url
+    for name in models:
+        if not (MODEL_DIR / name).is_file():
+            raise FileNotFoundError(f"找不到 MOSS-Image 权重：{MODEL_DIR / name}")
     if _process is not None and _process.poll() is None:
         return
     python = RUNTIME / "python/python.exe"
     core = RUNTIME / "core"
     if not python.is_file():
         raise FileNotFoundError("找不到内置图像引擎。请保留 Studio 旁的 Image Runtime 文件夹。")
-    for name in MODELS:
-        if not (MODEL_DIR / name).is_file():
-            raise FileNotFoundError(f"找不到 MOSS-Image 权重：{MODEL_DIR / name}")
     with socket.socket() as port_socket:
         port_socket.bind(("127.0.0.1", 0))
         port = port_socket.getsockname()[1]
