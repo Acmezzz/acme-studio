@@ -14,8 +14,10 @@
           <button type="button" data-workspace="image" aria-pressed="false">图像</button>
           <button type="button" data-workspace="reverse" aria-pressed="false">提示词反推</button>
         </nav>
+        <button type="button" id="release-engine" title="释放模型占用，让其他会话使用显卡">释放显存</button>
       </div>
     </header>
+    <p class="frame status engine-status" id="engine-status" role="status"></p>
     <div class="frame studio-shell">
       <aside class="card library-sidebar" aria-labelledby="library-title">
         <div class="section-heading"><h2 id="library-title">成品列表</h2><span class="format" id="library-count"></span></div>

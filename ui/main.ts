@@ -57,6 +57,20 @@ function message(target: HTMLElement, text: string, error = false) {
   target.classList.toggle('error', error);
 }
 
+const release = el<HTMLButtonElement>('release-engine');
+release.addEventListener('click', async () => {
+  const feedback = el('engine-status');
+  release.disabled = true;
+  try {
+    await invoke('release_engine');
+    message(feedback, '已释放模型占用。');
+  } catch (error) {
+    message(feedback, String(error), true);
+  } finally {
+    release.disabled = false;
+  }
+});
+
 function timeText(seconds: number) {
   const tenths = Math.floor(seconds * 10 + 1e-6);
   return Math.floor(tenths / 600) + ':' +

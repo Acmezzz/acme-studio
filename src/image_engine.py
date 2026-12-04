@@ -72,6 +72,8 @@ def start(report, models=MODELS):
         port = port_socket.getsockname()[1]
     _url = f"http://127.0.0.1:{port}"
     report("正在启动 MOSS-Image…")
+    frontend = RUNTIME / "headless"
+    frontend.mkdir(exist_ok=True)
     with (RUNTIME / "engine.log").open("w", encoding="utf-8") as log:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         environment = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
@@ -79,6 +81,7 @@ def start(report, models=MODELS):
             [str(python), "-s", "-B", str(core / "main.py"), "--listen", "127.0.0.1",
              "--port", str(port), "--base-directory", str(RUNTIME),
              "--output-directory", str(RUNTIME / "temp"),
+             "--front-end-root", str(frontend),
              "--extra-model-paths-config", str(MODEL_PATHS_CONFIG), "--offline", "--disable-assets",
              "--disable-auto-launch", "--disable-all-custom-nodes"],
             cwd=core, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,

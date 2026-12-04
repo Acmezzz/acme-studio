@@ -11,6 +11,8 @@ svg { stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-li
 .topbar { position: sticky; top: 0; z-index: 2; background: #141b1c; border-bottom: 1px solid #233130; }
 .toolbar, .section-heading, .preview-footer, .form-footer, .examples, .brand, .badge, .primary, .outline, .dialog-actions { display: flex; align-items: center; }
 .toolbar { height: 54px; justify-content: space-between; gap: 15px; }
+#release-engine { min-height: 30px; font-size: 12px; white-space: nowrap; }
+.engine-status { margin: 10px auto 0; text-align: end; }
 .brand { gap: 7px; font-size: 15px; font-weight: 750; letter-spacing: .13em; white-space: nowrap; }
 .brand span { color: var(--muted); font-weight: 600; }
 .brand svg { color: var(--accent); width: 33px; height: 33px; margin-right: 4px; background: #203732; border-radius: 9px; }

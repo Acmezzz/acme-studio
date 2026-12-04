@@ -10,6 +10,30 @@ from zipfile import ZipFile
 from image_engine import MODEL_DIR, MODELS, RUNTIME
 
 
+def trim_runtime(runtime):
+    """Remove Comfy web UI assets that the private API process never uses."""
+    root = runtime.resolve()
+    packages = root / "python/Lib/site-packages"
+    candidates = [
+        packages / "comfyui_frontend_package/static",
+        packages / "comfyui_embedded_docs/docs",
+        *(media / "templates" for media in packages.glob("comfyui_workflow_templates_media_*") if media.is_dir()),
+    ]
+    removed = 0
+    for folder in candidates:
+        if not folder.is_dir():
+            continue
+        if folder.resolve() != folder or not folder.is_relative_to(root):
+            raise ValueError(f"Unexpected runtime asset location: {folder}")
+        removed += sum(file.stat().st_size for file in folder.rglob("*") if file.is_file())
+        shutil.rmtree(folder)
+    # Comfy registers /docs as a static route when the package is installed.
+    docs_package = packages / "comfyui_embedded_docs"
+    if docs_package.is_dir():
+        (docs_package / "docs").mkdir(exist_ok=True)
+    return removed
+
+
 def link_file(source, target):
     try:
         os.link(source, target)
@@ -39,6 +63,7 @@ def setup(desktop):
                         "-o", str(archive), "HEAD"], check=True)
         with ZipFile(archive) as files:
             files.extractall(stage / "core")
+        trim_runtime(stage)
         for name in MODELS:
             target = MODEL_DIR / name
             if not target.exists():
@@ -50,5 +75,8 @@ def setup(desktop):
 if __name__ == "__main__":
     import sys
 
-    setup(Path(sys.argv[1] if len(sys.argv) > 1 else r"D:\Comfy-Desktop"))
+    if sys.argv[1:] == ["--trim"]:
+        print(f"Removed {trim_runtime(RUNTIME):,} bytes of web assets.")
+    else:
+        setup(Path(sys.argv[1] if len(sys.argv) > 1 else r"D:\Comfy-Desktop"))
     print(RUNTIME)

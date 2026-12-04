@@ -17,6 +17,7 @@ NUMBERS = {
     "duration": (0.1, 30), "steps": (50, 150), "seed": (0, 4294967295), "count": (1, 16),
 }
 _model = None
+_gpu_lease = None
 
 
 def number(value, name, lo, hi, kind=float):
@@ -220,14 +221,36 @@ def run(action, request, emit=None):
         return {"ok": False, "error": str(exc)}
 
 
+def claim_gpu():
+    global _gpu_lease
+    if _gpu_lease is not None:
+        return
+    import msvcrt
+
+    path = ROOT / ".acme-gpu.lock"
+    with path.open("ab") as marker:
+        if marker.tell() == 0:
+            marker.write(b"\0")
+    handle = path.open("r+b")
+    try:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        handle.close()
+        raise RuntimeError("另一会话正在保留模型。请在桌面点「释放显存」，或调用 release_engine 后重试。") from None
+    _gpu_lease = handle
+
+
 def serve():
     wire = sys.stdout
     print(encode({"pid": os.getpid()}), flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
-            result = run(req["action"], req["data"], lambda progress: print(encode({"progress": progress}), file=wire, flush=True))
-        except (ValueError, KeyError, TypeError) as exc:
+            action = req["action"]
+            if action in ("generate", "studio_generate", "image_generate", "image_reverse", "pixelate"):
+                claim_gpu()
+            result = run(action, req["data"], lambda progress: print(encode({"progress": progress}), file=wire, flush=True))
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             result = {"ok": False, "error": str(exc)}
         print(encode(result), flush=True)
 
@@ -270,8 +293,9 @@ def main():
             if not isinstance(params, dict):
                 raise ValueError("参数文件必须是 JSON 对象。")
             params.update({key: value for key, value in args.items() if value is not None})
+            claim_gpu()
             result = run(command, params)
-        except (OSError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             result = {"ok": False, "error": str(exc)}
     else:
         result = run(command, args)

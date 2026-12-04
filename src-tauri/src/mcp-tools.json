@@ -1,0 +1,451 @@
+[
+  {
+    "name": "generate_sound",
+    "description": "Generate 1–16 game sound effects and save them in the audio library.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt"
+      ],
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "negative_prompt": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 30,
+          "default": 10
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 150,
+          "default": 100
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 1
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "generate_image",
+    "description": "Generate images or layout images in the image library. Width and height are multiples of 16 and 0.25–2 Mi pixels together. Layout coordinates are percentages of the canvas.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "text",
+            "layout"
+          ],
+          "default": "text"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "negative_prompt": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "default": 1024
+        },
+        "height": {
+          "type": "integer",
+          "default": 1024
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 25
+        },
+        "slg": {
+          "type": "boolean",
+          "default": true
+        },
+        "enhance": {
+          "type": "boolean",
+          "default": false
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 1
+        },
+        "boxes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "text",
+              "x",
+              "y",
+              "w",
+              "h"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text",
+                  "object"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "w": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "h": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          }
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "pixelate_image",
+    "description": "Apply 4× Pixel4x downsampling and save a PNG. Provide a library ID or a local absolute image path.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "clarity": {
+          "type": "boolean",
+          "default": true
+        },
+        "restore_size": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "reverse_prompt",
+    "description": "Produce detailed Chinese and English prompts from a reference. Revise mode also needs the generated image and old prompt. Each source accepts a PNG library ID or a local absolute PNG/JPEG/WebP path.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "images"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "recreate",
+            "style",
+            "composition",
+            "revise"
+          ],
+          "default": "recreate"
+        },
+        "preset": {
+          "enum": [
+            "auto",
+            "sprite",
+            "item",
+            "scene",
+            "ui"
+          ],
+          "default": "auto"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "old_prompt": {
+          "type": "string"
+        },
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_assets",
+    "description": "List recent image or audio library items, newest first.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "png",
+            "wav"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "inspect_asset",
+    "description": "Read an item and return an image preview for PNG, plus original prompts when available. WAV returns saved audio metrics.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "png",
+            "wav"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "check_audio",
+    "description": "Analyze a library WAV or a local audio file for duration, format, clipping, silence and loop seam. Provide id or path.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "expect_duration": {
+          "type": "number"
+        },
+        "expect_rate": {
+          "type": "integer"
+        },
+        "expect_channels": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "max_leading_silence": {
+          "type": "number"
+        },
+        "max_trailing_silence": {
+          "type": "number"
+        },
+        "silence_dbfs": {
+          "type": "number"
+        },
+        "tolerance": {
+          "type": "number"
+        },
+        "waveform": {
+          "type": "boolean"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "export_asset",
+    "description": "Save an item to the Studio Outputs folder. Existing exports are never overwritten.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "png",
+            "wav"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_asset",
+    "description": "Permanently delete a selected library item. Exported copies remain.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "confirm"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "png",
+            "wav"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "confirm": {
+          "const": true
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "release_engine",
+    "description": "Release models and GPU memory from this MCP session after generation so the desktop can use them.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]

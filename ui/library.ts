@@ -46,6 +46,8 @@ export function resultLibrary<T extends LibraryItem>(
   let selected = '';
   let loading = true;
   let failed = false;
+  let refreshing = false;
+  let changes = 0;
   let visible: T[] = [];
 
   function select(item: T | undefined) {
@@ -104,6 +106,7 @@ export function resultLibrary<T extends LibraryItem>(
         deleteResult = async () => {
           if (!canDelete()) throw new Error('请等当前任务完成后再删除成品。');
           await invoke('delete_result', { kind, id: item.id });
+          changes++;
           const index = visible.indexOf(item);
           items.delete(item.id);
           render();
@@ -128,17 +131,35 @@ export function resultLibrary<T extends LibraryItem>(
   }
 
   search.addEventListener('input', () => { if (!list.hidden) render(); });
-  void invoke<T[]>('list_results', { kind }).then(saved => {
-    for (const item of saved) if (!items.has(item.id)) items.set(item.id, item);
-    loading = false;
-    const newest = render();
-    if (!selected && newest) select(newest);
-  }).catch(error => {
-    loading = false;
-    failed = true;
-    render();
-    showError('无法读取成品列表：' + String(error));
-  });
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    const before = changes;
+    try {
+      const saved = await invoke<T[]>('list_results', { kind });
+      if (before !== changes) return;
+      const present = new Set(saved.map(item => item.id));
+      for (const [id, item] of items) {
+        if (!present.has(id)) {
+          items.delete(id);
+          onDeleted(item);
+        }
+      }
+      for (const item of saved) items.set(item.id, item);
+      loading = failed = false;
+      const newest = render();
+      if (!items.has(selected)) select(newest);
+    } catch (error) {
+      loading = false;
+      failed = true;
+      render();
+      showError('无法读取成品列表：' + String(error));
+    } finally {
+      refreshing = false;
+    }
+  }
+  window.addEventListener('focus', () => { void refresh(); });
+  void refresh();
 
   function neighbor(offset: number) {
     const index = visible.findIndex(item => item.id === selected);
@@ -148,6 +169,7 @@ export function resultLibrary<T extends LibraryItem>(
   return {
     get(id: string) { return items.get(id); },
     add(item: T) {
+      changes++;
       items.set(item.id, item);
       if (!list.hidden) search.value = '';
       render();

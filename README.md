@@ -1,6 +1,6 @@
 # Acme Studio
 
-双击 **Acme Studio.exe**，从顶栏进入「音效」或「图像」。在音效页描述声音、填写可选的负面提示词、设置时长和采样步数，然后生成。试听满意后点「导出 WAV」，只填文件名。WAV 和 PNG 都保存在工作台的 `Outputs` 文件夹，同名文件不会覆盖。
+Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文生图、版式生图、4× 像素化和中英文提示词反推。搭好下面的环境后，双击 **Acme Studio.exe** 使用桌面界面。导出的 WAV 和 PNG 存在工作台的 `Outputs` 文件夹。
 
 图像页使用本地 MOSS-Image。选择画幅后，修改宽或高会按比例联动并对齐模型尺寸。选「自定义」可以独立设置宽高（16 像素的倍数）。文生图和版式的输出统一限制在 0.25–2 M 像素，1 M 按 1024 × 1024 计算。文生图和版式可打开「提示词增强」。点击生成时，工作台会先用本地 Comfy 模板增强正向提示词，再自动生成图像，表单保留原文。版式可以拖动文字框和物体框，拖右下角缩放。点选画布上的框或用下拉菜单切换，下方只显示当前框的设置。换画幅时，每个框保留相对位置和大小。文生图和版式的 CFG 都是 3.0。
 
@@ -20,6 +20,36 @@
 
 ## 给 AI 或脚本调用
 
+### MCP
+
+在支持本地 stdio 的 MCP 客户端里，把命令设为本机 **Acme Studio.exe** 的绝对路径，参数设为 `--mcp`。例如，使用 JSON 配置的客户端可以写：
+
+```json
+{
+  "mcpServers": {
+    "acme-studio": {
+      "command": "C:\\Tools\\Acme Studio\\Acme Studio.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+| 工具 | 用途 |
+| --- | --- |
+| `generate_sound` | 生成 1–16 个音效，可指定时长、步数、负向提示词和种子。 |
+| `generate_image` | 批量文生图或版式生图。版式框用画布百分比表示。 |
+| `pixelate_image` | 4× 降采样，可开关清晰度优化和最邻近放大。 |
+| `reverse_prompt` | 反推详细的中英文提示词，支持整图、画风、构图和双图修词。 |
+| `list_assets` / `inspect_asset` | 分页读取成品。检查 PNG 时会随结果返回图像。 |
+| `check_audio` | 量化检查音效时长、采样率、满幅、静音和循环接缝。 |
+| `export_asset` / `delete_asset` | 按成品 ID 导出或删除。删除需要 `confirm: true`。 |
+| `release_engine` | 释放当前 MCP 会话的模型显存。 |
+
+成品与桌面共用同一个库，切回桌面窗口时刷新。两次生成之间会保留模型。切换桌面和 MCP 之前，先在当前会话释放显存。桌面对应按钮在顶栏。MCP 客户端发起生成时，可按本机速度提高工具超时。
+
+### 音效 CLI
+
 桌面和 CLI 共享同一套 Python 引擎。以下是在工作台目录执行的 PowerShell 示例：
 
 ```powershell
@@ -32,6 +62,8 @@ CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标
 
 ## 环境与构建
 
-EXE 使用 Windows WebView2 打开独立窗口。保留同级的 `.venv` 和 `src`，以及上一级的 `Models` 目录。运行 `src\setup.cmd` 可补齐 MOSS 所需的依赖。它复用 `D:\AI\Anaconda\envs\pytorch` 的 PyTorch 和工作台已有的 TorchAudio。
+准备 Windows WebView2、Node.js、Rust MSVC 工具链和 Visual Studio C++ Build Tools。用已有 CUDA PyTorch / TorchAudio 的 Python 运行 `src\setup.cmd "C:\path\to\python.exe"`，再运行 `src\build.ps1` 生成桌面 EXE 和音效 CLI。
 
-重新构建时，使用 Node.js、Rust 和带 C++ 工具的 Visual Studio Build Tools 执行 `src\build.ps1`。它会生成桌面 EXE 和音效 CLI EXE。若要从现有的 Comfy Desktop 安装重新准备图像运行时，可用 Python 执行 `src\setup_image.py`，参数为原安装数据目录，默认是 `D:\Comfy-Desktop`。
+把模型放在项目目录的上一级 `Models` 文件夹。使用已有的 Comfy Desktop 数据目录运行 `python src\setup_image.py "C:\path\to\Comfy-Desktop"` 可准备本地 `Image Runtime`。所需 MOSS-Image 文件名见 `src/image_engine.py`，准备脚本会从 Comfy 的共享模型目录复制缺失的文件。已有运行时可执行 `python src\setup_image.py --trim` 清理内置 Comfy 的网页资源。
+
+音效使用 [OpenMOSS MOSS-SoundEffect-v2.0 权重](https://huggingface.co/OpenMOSS/MOSS-SoundEffect-v2.0)。图像使用 [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) 的 ComfyUI 权重。4× 像素化需要与本项目 Pixel4x 架构匹配的训练权重 `Models/pixel4x.pt`。公开仓库提供应用源码，模型权重、运行环境和个人作品由本机准备。第三方组件和模型适用各自的许可。

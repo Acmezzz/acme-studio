@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod engine_job;
+mod mcp;
 
 use serde_json::{json, Value};
 use std::{
@@ -47,7 +48,7 @@ impl Engine {
         Ok((Self { child, output }, job))
     }
 
-    fn request(&mut self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
+    fn request(&mut self, action: &str, data: Value, mut progress: impl FnMut(String)) -> Result<Value, String> {
         let input = self.child.stdin.as_mut().unwrap();
         writeln!(input, "{}", json!({ "action": action, "data": data }))
             .and_then(|_| input.flush())
@@ -56,7 +57,7 @@ impl Engine {
             let reply: Value = serde_json::from_str(&line.map_err(|e| e.to_string())?)
                 .map_err(|e| format!("无法读取推理结果：{e}"))?;
             if let Some(message) = reply["progress"].as_str() {
-                let _ = progress.send(message.to_owned());
+                progress(message.to_owned());
             } else if reply.get("ok").is_some() {
                 return Ok(reply);
             }
@@ -79,7 +80,28 @@ struct Worker {
 }
 
 impl Studio {
-    fn request(&self, action: &str, data: Value, progress: Channel<String>) -> Result<Value, String> {
+    fn new(root: PathBuf) -> Self {
+        Self { root, engine: Mutex::new(None), worker: Mutex::new(Worker::default()) }
+    }
+
+    fn release(&self) -> Result<(), String> {
+        let mut engine = self.engine.try_lock().map_err(|_| "有生成任务正在运行。")?;
+        self.worker.lock().map_err(|e| e.to_string())?.job.take();
+        if let Some(mut engine) = engine.take() {
+            let _ = engine.child.wait();
+        }
+        Ok(())
+    }
+
+    fn cancel(&self) -> Result<(), String> {
+        let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
+        if worker.active {
+            worker.job.take();
+        }
+        Ok(())
+    }
+
+    fn request(&self, action: &str, data: Value, mut progress: impl FnMut(String)) -> Result<Value, String> {
         let mut engine = self.engine.lock().map_err(|e| e.to_string())?;
         {
             let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
@@ -90,7 +112,7 @@ impl Studio {
             }
             worker.active = true;
         }
-        let _ = progress.send("正在提交任务…".into());
+        progress("正在提交任务…".into());
         let reply = engine.as_mut().unwrap().request(action, data, progress);
         let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
         worker.active = false;
@@ -107,12 +129,13 @@ impl Studio {
 }
 
 #[tauri::command]
+fn release_engine(state: State<'_, Studio>) -> Result<(), String> {
+    state.release()
+}
+
+#[tauri::command]
 fn cancel_generation(state: State<'_, Studio>) -> Result<(), String> {
-    let mut worker = state.worker.lock().map_err(|e| e.to_string())?;
-    if worker.active {
-        worker.job.take();
-    }
-    Ok(())
+    state.cancel()
 }
 
 fn collection(root: &Path, kind: &str) -> Result<PathBuf, String> {
@@ -140,19 +163,25 @@ fn new_entry(root: &Path, kind: &str) -> Result<tempfile::TempDir, String> {
     tempfile::Builder::new().prefix("item-").rand_bytes(12).tempdir_in(folder).map_err(|e| e.to_string())
 }
 
-fn record_entry(app: &AppHandle, entry: tempfile::TempDir, kind: &str, title: &str, mut result: Value) -> Result<Value, String> {
+fn record_entry(entry: tempfile::TempDir, kind: &str, title: &str, mut result: Value) -> Result<Value, String> {
     let path = media_path(entry.path(), kind);
-    app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())?;
     let thumbnail = entry.path().join("thumb.png");
-    if thumbnail.is_file() {
-        app.asset_protocol_scope().allow_file(&thumbnail).map_err(|e| e.to_string())?;
-    }
     persist_entry(entry, title, &mut result)?;
     if thumbnail.is_file() {
         result["thumbnail"] = json!(thumbnail);
     }
     result["path"] = json!(path);
     Ok(result)
+}
+
+fn allow_result(app: &AppHandle, item: &Value) -> Result<(), String> {
+    let scope = app.asset_protocol_scope();
+    for key in ["path", "thumbnail"] {
+        if let Some(path) = item[key].as_str() {
+            scope.allow_file(Path::new(path)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 fn persist_entry(entry: tempfile::TempDir, title: &str, result: &mut Value) -> Result<(), String> {
@@ -171,10 +200,7 @@ async fn list_results(app: AppHandle, kind: String) -> Result<Vec<Value>, String
     let studio = app.state::<Studio>();
     let results = read_results(&studio.root, &kind)?;
     for item in &results {
-        app.asset_protocol_scope().allow_file(Path::new(item["path"].as_str().unwrap())).map_err(|e| e.to_string())?;
-        if let Some(path) = item["thumbnail"].as_str() {
-            app.asset_protocol_scope().allow_file(Path::new(path)).map_err(|e| e.to_string())?;
-        }
+        allow_result(&app, item)?;
     }
     Ok(results)
 }
@@ -234,22 +260,36 @@ async fn generate(
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let studio = app.state::<Studio>();
-        let entry = new_entry(&studio.root, "wav")?;
-        let path = media_path(entry.path(), "wav");
-        let request = json!({
-            "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "seed": seed, "out": path
-        });
-        let reply = studio.request("studio_generate", request, progress)?;
-        record_entry(&app, entry, "wav", &prompt, reply["results"][0].clone())
+        let item = save_sound(&studio, json!({
+            "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "seed": seed
+        }), |stage| { let _ = progress.send(stage); })?;
+        allow_result(&app, &item)?;
+        Ok(item)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+fn save_sound(studio: &Studio, mut data: Value, progress: impl FnMut(String)) -> Result<Value, String> {
+    let entry = new_entry(&studio.root, "wav")?;
+    let title = data["prompt"].as_str().unwrap_or("音效").to_owned();
+    data["out"] = json!(media_path(entry.path(), "wav"));
+    let reply = studio.request("studio_generate", data, progress)?;
+    let result = reply["results"].get(0).ok_or("模型未返回音效。")?;
+    record_entry(entry, "wav", &title, result.clone())
+}
+
 #[tauri::command]
-async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<String>) -> Result<Value, String> {
+async fn generate_image(app: AppHandle, data: Value, progress: Channel<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let studio = app.state::<Studio>();
+        let item = save_image(&studio, data, false, |stage| { let _ = progress.send(stage); })?;
+        allow_result(&app, &item)?;
+        Ok(item)
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn save_image(studio: &Studio, mut data: Value, local_paths: bool, progress: impl FnMut(String)) -> Result<Value, String> {
         let entry = new_entry(&studio.root, "png")?;
         let path = media_path(entry.path(), "png");
         let pixelate = data["mode"] == "pixelate";
@@ -257,7 +297,9 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
                     else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
         inputs.insert("out".into(), json!(path));
-        inputs.remove("source_path");
+        if !local_paths {
+            inputs.remove("source_path");
+        }
         if pixelate {
             if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
                 inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
@@ -265,14 +307,18 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
         }
         let action = if pixelate { "pixelate" } else { "image_generate" };
         let reply = studio.request(action, data, progress)?;
-        record_entry(&app, entry, "png", &title, reply)
-    }).await.map_err(|e| e.to_string())?
+        record_entry(entry, "png", &title, reply)
 }
 
 #[tauri::command]
-async fn reverse_image(app: AppHandle, mut data: Value, progress: Channel<String>) -> Result<Value, String> {
+async fn reverse_image(app: AppHandle, data: Value, progress: Channel<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let studio = app.state::<Studio>();
+        reverse_from_sources(&studio, data, false, |stage| { let _ = progress.send(stage); })
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn reverse_from_sources(studio: &Studio, mut data: Value, local_paths: bool, progress: impl FnMut(String)) -> Result<Value, String> {
         let images = data["images"].as_array_mut().ok_or("请选择参考图。")?;
         if !(1..=2).contains(&images.len()) {
             return Err("请选择一至两张图。".into());
@@ -280,6 +326,8 @@ async fn reverse_image(app: AppHandle, mut data: Value, progress: Channel<String
         for source in images {
             *source = if let Some(id) = source["id"].as_str() {
                 json!({ "path": library_file(&studio.root, "png", id)? })
+            } else if local_paths && source["path"].is_string() {
+                json!({ "path": source["path"] })
             } else {
                 let encoded = source["encoded"].take();
                 if !encoded.as_str().is_some_and(|value| value.len() <= 28 * 1024 * 1024) {
@@ -294,7 +342,6 @@ async fn reverse_image(app: AppHandle, mut data: Value, progress: Channel<String
             .map_err(|e| e.to_string())?;
         data["scratch"] = json!(scratch.path());
         studio.request("image_reverse", data, progress)
-    }).await.map_err(|e| e.to_string())?
 }
 
 fn embedded_prompts(path: &Path) -> Option<Value> {
@@ -321,7 +368,11 @@ fn embedded_prompts(path: &Path) -> Option<Value> {
 
 #[tauri::command]
 fn image_prompts(state: State<'_, Studio>, id: String) -> Result<Value, String> {
-    let path = library_file(&state.root, "png", &id)?;
+    read_image_prompts(&state.root, &id)
+}
+
+fn read_image_prompts(root: &Path, id: &str) -> Result<Value, String> {
+    let path = library_file(root, "png", id)?;
     let metadata = fs::read(path.with_extension("json")).map_err(|e| format!("无法读取成品：{e}"))?;
     let saved: Value = serde_json::from_slice(&metadata).map_err(|e| format!("无法读取成品：{e}"))?;
     if let Some(prompts) = saved.get("prompts") {
@@ -383,17 +434,18 @@ fn export_media(preview: &Path, folder: &Path, name: &str, extension: &str) -> R
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        let exe = std::env::current_exe().expect("cannot locate Acme Studio executable");
+        mcp::serve(Studio::new(exe.parent().unwrap().to_owned())).expect("MCP transport failed");
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             let exe = std::env::current_exe()?;
-            app.manage(Studio {
-                root: exe.parent().unwrap().to_owned(),
-                engine: Mutex::new(None),
-                worker: Mutex::new(Worker::default()),
-            });
+            app.manage(Studio::new(exe.parent().unwrap().to_owned()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, reverse_image, cancel_generation, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, reverse_image, cancel_generation, release_engine, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

@@ -8,5 +8,12 @@ src-tauri/target/
 src-tauri/gen/
 /Image Runtime/
 /Library/
-/Models/pixel4x.pt
+/Models/
+/.acme-gpu.lock
+.env
+.env.*
+*.safetensors
+*.ckpt
+*.pt
+*.pth
 /acme-image-*/
