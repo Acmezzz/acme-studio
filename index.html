@@ -81,9 +81,10 @@
             <p class="hint" id="pixel-source-name" hidden></p>
             <img id="source-preview" alt="输入图像" hidden>
           </div>
-          <label id="pixel-options" class="image-slg" hidden>
-            <input id="pixel-clarity" type="checkbox" role="switch" checked> 清晰度优化
-          </label>
+          <div id="pixel-options" hidden>
+            <label class="image-slg"><input id="pixel-clarity" type="checkbox" role="switch" checked> 清晰度优化</label>
+            <label class="image-slg"><input id="pixel-restore-size" type="checkbox" role="switch" checked> 最邻近放大到原尺寸</label>
+          </div>
           <fieldset id="image-generation-settings" class="plain-fields">
             <label for="image-prompt" id="image-prompt-label">正向提示词</label>
             <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>

@@ -1,4 +1,4 @@
-"""Run the local Pixel4x checkpoint and save its native-size RGB output."""
+"""Run Pixel4x and optionally restore the original dimensions with nearest-neighbor scaling."""
 
 from base64 import b64decode
 from io import BytesIO
@@ -9,7 +9,7 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from pixel4x.model import LEGACY_MODEL_OPTIONS, MODEL_KINDS, SCALE, JointModel
+from pixel4x.model import LEGACY_MODEL_OPTIONS, MODEL_KINDS, SCALE, JointModel, padding
 
 
 CHECKPOINT = Path(__file__).resolve().parents[1] / "Models/pixel4x.pt"
@@ -65,8 +65,13 @@ def generate(data, report):
         small = model(rgb).movedim(-1, 1)
     if data.get("clarity", True):
         small = correct_clarity(small)
-    pixels = small[0].movedim(0, -1).float().clamp(0, 1).mul(255).round().byte().cpu().numpy()
+    result = Image.fromarray(small[0].movedim(0, -1).float().clamp(0, 1).mul(255).round().byte().cpu().numpy())
+    if data.get("restore_size", True):
+        height, width = pixels.shape[:2]
+        left, _, top, _ = padding(height, width)
+        result = result.resize((result.width * SCALE, result.height * SCALE), Image.Resampling.NEAREST)
+        result = result.crop((left, top, left + width, top + height))
     out = Path(data["out"])
     with out.open("xb") as file:
-        Image.fromarray(pixels).save(file, format="PNG")
-    return {"width": pixels.shape[1], "height": pixels.shape[0], "pixelated": True}
+        result.save(file, format="PNG")
+    return {"width": result.width, "height": result.height, "pixelated": True}

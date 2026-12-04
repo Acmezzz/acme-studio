@@ -33,6 +33,7 @@ const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
 const clarity = el<HTMLInputElement>('pixel-clarity');
+const restoreSize = el<HTMLInputElement>('pixel-restore-size');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
 let mode: Mode = 'text';
@@ -321,7 +322,7 @@ function showPreview(item: Preview) {
 }
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
-  `${item.width} × ${item.height}${item.pixelated ? ' · 4× 降采样' : ''}`, showPreview,
+  `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true));
 
 pixelButton.addEventListener('click', () => {
@@ -355,7 +356,7 @@ form.addEventListener('submit', async event => {
     progress.onmessage = stage => message(status, stage);
     const sourceData = needsSource && !fromLibrary && file ? await encodeImage(file) : undefined;
     const data = mode === 'pixelate'
-      ? { mode, clarity: clarity.checked, sourceId: fromLibrary?.id, source: sourceData,
+      ? { mode, clarity: clarity.checked, restore_size: restoreSize.checked, sourceId: fromLibrary?.id, source: sourceData,
           title: '4× · ' + (fromLibrary?.title ?? file!.name) }
       : { mode, prompt: prompt.value, negative_prompt: negative.value, slg: slg.checked,
           steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
