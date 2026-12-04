@@ -134,7 +134,11 @@ def output_object(result, required):
 
 
 def strings(values):
-    return [value.strip() for value in values if isinstance(value, str) and value.strip()] if isinstance(values, list) else []
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list):
+        return []
+    return [value.strip() for value in values if isinstance(value, str) and value.strip()]
 
 
 def reverse(data, report):
@@ -172,8 +176,16 @@ def reverse(data, report):
         {"facts"},
     )
     facts = evidence["facts"]
-    if not isinstance(facts, dict) or not any(strings(items) for items in facts.values()):
-        raise ValueError("模型没有读出可用的图像描述，请重试。")
+    if not isinstance(facts, dict):
+        facts = {"observations": facts}
+    observations = {}
+    for topic, value in facts.items():
+        notes = strings(value)
+        if notes:
+            observations[topic] = notes
+    if not observations:
+        raise ValueError("读图阶段返回的视觉观察为空，请重试。")
+    evidence["facts"] = observations
     request = {"task": task, "artist_preset": preset, "new_subject": subject, "old_prompt": old_prompt,
                "visual_evidence": evidence, "reference_width": sizes[0][0], "reference_height": sizes[0][1]}
     draft = output_object(
