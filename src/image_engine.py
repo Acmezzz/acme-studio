@@ -1,7 +1,6 @@
 """MOSS-Image presets and a private local image process."""
 
 import atexit
-from base64 import b64decode
 import json
 import os
 from pathlib import Path
@@ -23,14 +22,12 @@ MODELS = (
     "diffusion_models/moss_image_sft_int8_convrot.safetensors",
     "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
     "vae/flux2-vae.safetensors",
-    "loras/moss_image_edit_lora_rank_64_bf16.safetensors",
 )
 MIN_AREA = 512 ** 2
 MAX_AREA = 2 * 1024 ** 2
 SIZES = {"square": (1024, 1024), "portrait": (768, 1344), "landscape": (1344, 768)}
 NEGATIVE = "worst quality, bad anatomy, watermark, jpeg artifact"
 TEXT_SAMPLING = dict(steps=25, cfg=3.0, sampler_name="er_sde", scheduler="beta")
-EDIT_SAMPLING = dict(steps=30, cfg=4.0, sampler_name="euler", scheduler="normal")
 HTTP = build_opener(ProxyHandler({}))
 _process = None
 _url = ""
@@ -47,9 +44,9 @@ def stop():
 atexit.register(stop)
 
 
-def request(path, data=None, content_type="application/json"):
-    body = json.dumps(data).encode() if isinstance(data, dict) else data
-    headers = {"Content-Type": content_type} if body is not None else {}
+def request(path, data=None):
+    body = json.dumps(data).encode() if data is not None else None
+    headers = {"Content-Type": "application/json"} if body is not None else {}
     try:
         with HTTP.open(Request(_url + path, data=body, headers=headers), timeout=30) as response:
             return json.load(response)
@@ -122,7 +119,7 @@ def layout_prompt(prompt, boxes, width, height):
             "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"}
 
 
-def workflow(mode, prompt, width, height, seed, sources=(), *, negative_prompt=None, steps=None, slg=True):
+def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, slg=True):
     graph = {}
 
     def node(kind, **inputs):
@@ -130,54 +127,24 @@ def workflow(mode, prompt, width, height, seed, sources=(), *, negative_prompt=N
         graph[key] = {"class_type": kind, "inputs": inputs}
         return [key, 0]
 
-    model, encoder, decoder, adapter = (Path(name).name for name in MODELS)
+    model, encoder, decoder = (Path(name).name for name in MODELS)
     unet = node("UNETLoader", unet_name=model, weight_dtype="default")
     clip = node("CLIPLoader", clip_name=encoder, type="moss_image", device="default")
     vae = node("VAELoader", vae_name=decoder)
     latent = node("EmptyFlux2LatentImage", width=width, height=height, batch_size=1)
-    editing = mode == "edit"
-    sampling = (EDIT_SAMPLING if editing else TEXT_SAMPLING).copy()
+    sampling = TEXT_SAMPLING.copy()
     if steps is not None:
         sampling["steps"] = steps
-    if negative_prompt is None:
-        negative_prompt = f"nsfw, {NEGATIVE}" if editing else NEGATIVE
-    if editing:
-        unet = node("LoraLoaderModelOnly", model=unet, lora_name=adapter, strength_model=1.0)
-        edit = {"clip": clip, "vae": vae, "edit_format": "Moss-Image-Edit", "image_strength": 1.0}
-        for index, source in enumerate(sources):
-            image = node("LoadImage", image=source)
-            edit[f"images.image_{index}"] = node(
-                "ImageScaleToTotalPixels", image=image, upscale_method="lanczos",
-                megapixels=1.0, resolution_steps=16)
-        positive = node("TextEncodeMOSSImageEdit", prompt=prompt, **edit)
-        negative = node("TextEncodeMOSSImageEdit", prompt=negative_prompt, **edit)
-    else:
-        positive = node("CLIPTextEncode", clip=clip, text=prompt)
-        negative = node("CLIPTextEncode", clip=clip, text=negative_prompt)
+    positive = node("CLIPTextEncode", clip=clip, text=prompt)
+    negative = node("CLIPTextEncode", clip=clip, text=NEGATIVE if negative_prompt is None else negative_prompt)
     if slg:
         unet = node("SkipLayerGuidanceDiTSimple", model=unet, double_layers="", single_layers="22",
-                    start_percent=0.0, end_percent=1.0 if editing else 0.5)
+                    start_percent=0.0, end_percent=0.5)
     samples = node("KSampler", model=unet, positive=positive, negative=negative, latent_image=latent,
                    seed=seed, denoise=1.0, **sampling)
     preview = node("SaveImage", images=node("VAEDecode", samples=samples, vae=vae),
                    filename_prefix=f"acme-{uuid4().hex}")
     return graph, preview[0]
-
-
-def upload(payload):
-    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
-        ext, kind = "png", "image/png"
-    elif payload.startswith(b"\xff\xd8\xff"):
-        ext, kind = "jpg", "image/jpeg"
-    elif payload.startswith(b"RIFF") and payload[8:12] == b"WEBP":
-        ext, kind = "webp", "image/webp"
-    else:
-        raise ValueError("参考图只支持 PNG、JPEG 或 WebP。")
-    boundary = uuid4().hex
-    filename = f"acme-{uuid4().hex}.{ext}"
-    content = (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{filename}"\r\n'
-               f"Content-Type: {kind}\r\n\r\n").encode() + payload + f"\r\n--{boundary}--\r\n".encode()
-    return request("/upload/image", content, f"multipart/form-data; boundary={boundary}")["name"]
 
 
 def run_workflow(graph, output, report, stage, timeout=1200):
@@ -220,9 +187,11 @@ def enhance_prompt(prompt, report):
 
 def generate(data, report):
     mode = data["mode"]
+    if mode not in ("text", "layout"):
+        raise ValueError("不支持的图像生成模式。")
     prompt = data["prompt"].strip()
-    if mode not in ("text", "layout", "edit") or not prompt:
-        raise ValueError("请填写图像描述或编辑指令。")
+    if not prompt:
+        raise ValueError("请填写图像描述。")
     if "width" in data or "height" in data:
         width, height = data.get("width"), data.get("height")
     else:
@@ -241,36 +210,18 @@ def generate(data, report):
     seed = int(data["seed"]) if data.get("seed") is not None else secrets.randbits(32)
     if not 0 <= seed < 2**32:
         raise ValueError("种子超出范围。")
-    references = []
-    if mode == "edit":
-        references = data.get("references")
-        if references is None:
-            references = [{"data": data["source"]}] if data.get("source") else []
-        if not 1 <= len(references) <= 4:
-            raise ValueError("请选择 1 至 4 张参考图。")
     start(report)
-    sources = []
-    try:
-        for image in references:
-            payload = Path(image["path"]).read_bytes() if "path" in image else b64decode(image["data"], validate=True)
-            sources.append(upload(payload))
-        negative = data.get("negative_prompt")
-        if negative is None:
-            negative = f"nsfw, {NEGATIVE}" if mode == "edit" else NEGATIVE
-        prompts = {"positive": data["prompt"], "negative": negative, "mode": mode}
-        if mode in ("text", "layout") and data.get("enhance"):
-            prompt = enhance_prompt(prompt, report)
-        if layout is not None:
-            layout["summary"]["caption"] = prompt
-            prompt = json.dumps(layout, ensure_ascii=False)
-        graph, preview = workflow(mode, prompt, width, height, seed, sources,
-                                  negative_prompt=negative, steps=steps,
-                                  slg=data.get("slg", True))
-        result = run_workflow(graph, preview, report, "正在加载权重或生成图像…")
-        rendered = RUNTIME / "temp" / result["images"][0]["filename"]
-        out.parent.mkdir(parents=True, exist_ok=True)
-        rendered.rename(out)
-        return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts}
-    finally:
-        for source in sources:
-            (RUNTIME / "input" / source).unlink(missing_ok=True)
+    negative = data.get("negative_prompt", NEGATIVE)
+    prompts = {"positive": data["prompt"], "negative": negative, "mode": mode}
+    if data.get("enhance"):
+        prompt = enhance_prompt(prompt, report)
+    if layout is not None:
+        layout["summary"]["caption"] = prompt
+        prompt = json.dumps(layout, ensure_ascii=False)
+    graph, preview = workflow(prompt, width, height, seed, negative_prompt=negative, steps=steps,
+                              slg=data.get("slg", True))
+    result = run_workflow(graph, preview, report, "正在加载权重或生成图像…")
+    rendered = RUNTIME / "temp" / result["images"][0]["filename"]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rendered.rename(out)
+    return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts}

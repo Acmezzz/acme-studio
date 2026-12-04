@@ -75,7 +75,7 @@ struct Studio {
 #[derive(Default)]
 struct Worker {
     job: Option<OwnedHandle>,
-    image_active: bool,
+    active: bool,
 }
 
 impl Studio {
@@ -88,12 +88,12 @@ impl Studio {
                 *engine = Some(new_engine);
                 worker.job = Some(job);
             }
-            worker.image_active = matches!(action, "image_generate" | "pixelate");
+            worker.active = true;
         }
         let _ = progress.send("正在提交任务…".into());
         let reply = engine.as_mut().unwrap().request(action, data, progress);
         let mut worker = self.worker.lock().map_err(|e| e.to_string())?;
-        worker.image_active = false;
+        worker.active = false;
         match reply {
             Ok(reply) if reply["ok"] == true => Ok(reply),
             Ok(reply) => Err(reply["error"].as_str().unwrap_or("生成失败。").into()),
@@ -107,9 +107,9 @@ impl Studio {
 }
 
 #[tauri::command]
-fn cancel_image(state: State<'_, Studio>) -> Result<(), String> {
+fn cancel_generation(state: State<'_, Studio>) -> Result<(), String> {
     let mut worker = state.worker.lock().map_err(|e| e.to_string())?;
-    if worker.image_active {
+    if worker.active {
         worker.job.take();
     }
     Ok(())
@@ -229,6 +229,7 @@ async fn generate(
     negative_prompt: String,
     duration: f64,
     steps: u32,
+    seed: u32,
     progress: Channel<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -236,7 +237,7 @@ async fn generate(
         let entry = new_entry(&studio.root, "wav")?;
         let path = media_path(entry.path(), "wav");
         let request = json!({
-            "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "out": path
+            "prompt": prompt, "negative_prompt": negative_prompt, "duration": duration, "steps": steps, "seed": seed, "out": path
         });
         let reply = studio.request("studio_generate", request, progress)?;
         record_entry(&app, entry, "wav", &prompt, reply["results"][0].clone())
@@ -252,7 +253,6 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
         let entry = new_entry(&studio.root, "png")?;
         let path = media_path(entry.path(), "png");
         let pixelate = data["mode"] == "pixelate";
-        let editing = data["mode"] == "edit";
         let title = if pixelate { data["title"].as_str().unwrap_or("4× 像素化") }
                     else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
@@ -262,17 +262,6 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
             if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
                 inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
             }
-        } else if let Some(references) = inputs.remove("references").filter(|_| editing) {
-            let references = references.as_array().ok_or("参考图列表格式错误。")?;
-            let resolved = references.iter().map(|image| {
-                if let Some(id) = image["id"].as_str() {
-                    Ok(json!({ "path": library_file(&studio.root, "png", id)? }))
-                } else {
-                    let data = image["data"].as_str().ok_or("参考图格式错误。")?;
-                    Ok(json!({ "data": data }))
-                }
-            }).collect::<Result<Vec<_>, String>>()?;
-            inputs.insert("references".into(), json!(resolved));
         }
         let action = if pixelate { "pixelate" } else { "image_generate" };
         let reply = studio.request(action, data, progress)?;
@@ -296,16 +285,9 @@ fn embedded_prompts(path: &Path) -> Option<Value> {
         }
     };
     let positive = caption("positive")?;
-    let positive_node = sampler["inputs"]["positive"][0].as_str()?;
     let layout = serde_json::from_str::<Value>(positive).ok();
     let layout_caption = layout.as_ref().and_then(|layout| layout["summary"]["caption"].as_str());
-    let mode = if graph[positive_node]["class_type"] == "TextEncodeMOSSImageEdit" {
-        "edit"
-    } else if layout_caption.is_some() {
-        "layout"
-    } else {
-        "text"
-    };
+    let mode = if layout_caption.is_some() { "layout" } else { "text" };
     Some(json!({ "positive": layout_caption.unwrap_or(positive), "negative": caption("negative")?, "mode": mode }))
 }
 
@@ -318,6 +300,8 @@ fn image_prompts(state: State<'_, Studio>, id: String) -> Result<Value, String> 
         let mut prompts = prompts.clone();
         if prompts["mode"].is_null() {
             prompts["mode"] = embedded_prompts(&path).map(|embedded| embedded["mode"].clone()).unwrap_or(json!("text"));
+        } else if prompts["mode"] == "edit" {
+            prompts["mode"] = json!("text");
         }
         return Ok(prompts);
     }
@@ -381,7 +365,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, cancel_image, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, cancel_generation, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

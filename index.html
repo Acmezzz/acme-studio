@@ -48,6 +48,8 @@
         <div class="form-footer">
           <div class="field"><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
           <div class="field"><label for="steps">采样步数 <small>50–150</small></label><input id="steps" type="number" min="50" max="150" step="1" value="100" required></div>
+          <div class="field count-field"><label for="sound-count">数量 <small>1–16</small></label><input id="sound-count" type="number" min="1" max="16" step="1" value="1" required></div>
+          <button id="sound-cancel" type="button" hidden>取消</button>
           <button id="run" class="primary" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 15v6m-3-3h6"/></svg><span>生成音效</span></button>
         </div>
         <p id="status" class="status" role="status"></p>
@@ -81,14 +83,10 @@
           <div class="image-modes" role="group" aria-label="图像模式">
             <button type="button" data-mode="text" aria-pressed="true">文生图</button>
             <button type="button" data-mode="layout" aria-pressed="false">版式</button>
-            <button type="button" data-mode="edit" aria-pressed="false">改图</button>
             <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
           </div>
           <div id="image-source-field" class="negative-field" hidden>
-            <div class="source-heading">
-              <label for="image-source" id="image-source-label">参考图</label>
-              <span class="format" id="source-count"></span>
-            </div>
+            <label for="image-source">原图</label>
             <div class="source-drop" id="image-source-drop">
               <button id="pick-source" type="button">添加图片</button>
               <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp" hidden>
@@ -102,8 +100,8 @@
           </div>
           <fieldset id="image-generation-settings" class="plain-fields">
             <div class="prompt-heading">
-              <label for="image-prompt" id="image-prompt-label">正向提示词</label>
-              <label id="enhance-prompt-option" class="image-slg prompt-enhance" title="生成时先增强正向提示词"><input id="enhance-prompt" type="checkbox" role="switch"> 提示词增强</label>
+              <label for="image-prompt">正向提示词</label>
+              <label class="image-slg prompt-enhance" title="生成时先增强正向提示词"><input id="enhance-prompt" type="checkbox" role="switch"> 提示词增强</label>
             </div>
             <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
             <div class="negative-field">
@@ -114,7 +112,6 @@
               <div>
                 <label for="image-ratio">画幅比例</label>
                 <select id="image-ratio">
-                  <option value="source" hidden disabled>跟随参考图 1</option>
                   <option value="1:1" selected>1:1 正方形</option>
                   <option value="2:3">2:3 竖幅</option>
                   <option value="3:2">3:2 横幅</option>
@@ -154,6 +151,10 @@
                 <label for="image-steps">迭代次数</label>
                 <input id="image-steps" type="number" min="1" max="10000" value="25" required>
               </div>
+              <div class="field count-field">
+                <label for="image-count">数量 <small>1–16</small></label>
+                <input id="image-count" type="number" min="1" max="16" step="1" value="1" required>
+              </div>
               <label class="image-slg"><input id="image-slg" type="checkbox" role="switch" checked> SLG</label>
             </fieldset>
             <button id="image-cancel" type="button" hidden>取消</button>
@@ -172,7 +173,6 @@
           <div class="preview-footer">
             <button id="open-viewer" type="button" disabled>查看大图</button>
             <button id="reuse-prompts" type="button" disabled>复用提示词</button>
-            <button id="edit-from-result" type="button" disabled>用作参考</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button class="primary" id="image-export" type="button" disabled>导出 PNG</button>
           </div>

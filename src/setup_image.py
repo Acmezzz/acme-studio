@@ -1,4 +1,4 @@
-"""Prepare a private copy of the local image runtime and its four model files."""
+"""Prepare a private copy of the local image runtime and its model files."""
 
 import os
 from pathlib import Path

@@ -1,4 +1,5 @@
-import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { runBatch } from './batch';
 import { resultLibrary, type LibraryItem } from './library';
 import './studio.css';
 
@@ -11,6 +12,8 @@ const prompt = el<HTMLTextAreaElement>('prompt');
 const negativePrompt = el<HTMLInputElement>('negative-prompt');
 const duration = el<HTMLInputElement>('duration');
 const steps = el<HTMLInputElement>('steps');
+const count = el<HTMLInputElement>('sound-count');
+const cancel = el<HTMLButtonElement>('sound-cancel');
 const run = el<HTMLButtonElement>('run');
 const status = el('status');
 const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button');
@@ -131,18 +134,14 @@ form.addEventListener('submit', async event => {
   audio.pause();
   message(status, '正在准备生成…');
   run.querySelector('span')!.textContent = '生成中…';
-  const progress = new Channel<string>();
-  progress.onmessage = stage => message(status, stage);
+  const total = count.valueAsNumber;
   try {
-    const preview = await invoke<Preview>('generate', {
-      prompt: text, negativePrompt: negativePrompt.value.trim(),
-      duration: duration.valueAsNumber, steps: steps.valueAsNumber, progress,
-    });
-    library.add(preview);
-    message(status, '');
-  } catch (error) {
-    const detail = String(error);
-    message(status, detail.includes('1455') ? '系统可用内存不足。其他任务结束后再试。' : detail, true);
+    await runBatch(total, cancel, (value, error) => message(status, value, error),
+      (progress, seed) => invoke<Preview>('generate', {
+        prompt: text, negativePrompt: negativePrompt.value.trim(),
+        duration: duration.valueAsNumber, steps: steps.valueAsNumber,
+        seed: total === 1 ? 0 : seed, progress,
+      }), library.add);
   } finally {
     controls.forEach(control => { control.disabled = false; });
     play.disabled = seek.disabled = openExport.disabled = !latest;
