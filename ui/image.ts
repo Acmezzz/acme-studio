@@ -10,6 +10,7 @@ type InputMode = 'edit' | 'pixelate';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
+type ImagePrompts = { positive: string; negative: string };
 type ImageSource = { input: File | Preview; url: string; title: string; dimensions?: [number, number] };
 const maxReferences = 4;
 
@@ -17,7 +18,7 @@ const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]
 const modes = document.querySelectorAll<HTMLButtonElement>('[data-mode]');
 const form = el<HTMLFormElement>('image-form');
 const prompt = el<HTMLTextAreaElement>('image-prompt');
-const enhance = el<HTMLButtonElement>('enhance-prompt');
+const enhance = el<HTMLInputElement>('enhance-prompt');
 const negative = el<HTMLTextAreaElement>('image-negative');
 const steps = el<HTMLInputElement>('image-steps');
 const slg = el<HTMLInputElement>('image-slg');
@@ -42,6 +43,7 @@ const zoomButton = el<HTMLButtonElement>('viewer-zoom');
 const prevButton = el<HTMLButtonElement>('viewer-prev');
 const nextButton = el<HTMLButtonElement>('viewer-next');
 const openViewerButton = el<HTMLButtonElement>('open-viewer');
+const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
 const exportButton = el<HTMLButtonElement>('image-export');
 const editButton = el<HTMLButtonElement>('edit-from-result');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
@@ -51,12 +53,13 @@ const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
 let mode: Mode = 'text';
 let busy = false;
+let readingPrompts = false;
 let preview: Preview | undefined;
 const sources: Record<InputMode, ImageSource[]> = { edit: [], pixelate: [] };
 const resultActions = [exportButton, editButton, pixelButton];
 
 function readSettings() {
-  return { prompt: prompt.value, negative: negative.value, steps: steps.value, slg: slg.checked,
+  return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, slg: slg.checked,
     ratio: ratio.value, width: width.value, height: height.value };
 }
 
@@ -94,7 +97,7 @@ modes.forEach(button => button.addEventListener('click', () => {
   }
   el('pixel-options').hidden = !pixelating;
   el('image-source-field').hidden = !editing && !pixelating;
-  enhance.hidden = editing;
+  el('enhance-prompt-option').hidden = editing;
   el('image-run').textContent = pixelating ? '开始降采样' : '生成图像';
   message(status, '');
   refreshSource();
@@ -102,6 +105,7 @@ modes.forEach(button => button.addEventListener('click', () => {
   const values = settings[next as Exclude<Mode, 'pixelate'>];
   prompt.value = values.prompt;
   negative.value = values.negative;
+  enhance.checked = values.enhance;
   steps.value = values.steps;
   slg.checked = values.slg;
   sourceRatio.hidden = sourceRatio.disabled = !editing;
@@ -428,6 +432,7 @@ function encodeImage(file: File) {
 
 function showPreview(item: Preview | undefined) {
   preview = item;
+  syncReuseButton();
   if (!item) {
     output.removeAttribute('src');
     output.hidden = true;
@@ -494,6 +499,7 @@ const library = resultLibrary('png', el('image-library'), (item: Preview) =>
 
 const editMode = document.querySelector<HTMLButtonElement>('[data-mode="edit"]')!;
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
+const textMode = document.querySelector<HTMLButtonElement>('[data-mode="text"]')!;
 
 function useResult(targetMode: InputMode, item: Preview) {
   (targetMode === 'edit' ? editMode : pixelMode).click();
@@ -558,29 +564,30 @@ function setBusy(value: boolean) {
     'input, textarea, select, button',
   ).forEach(control => { control.disabled = value; });
   resultActions.forEach(button => { button.disabled = value || !preview; });
+  syncReuseButton();
 }
 
-enhance.addEventListener('click', async () => {
-  const text = prompt.value.trim();
-  if (busy || (mode !== 'text' && mode !== 'layout')) return;
-  if (!text) {
-    message(status, '请先填写正向提示词。', true);
-    prompt.focus();
-    return;
-  }
-  const progress = new Channel<string>();
-  progress.onmessage = stage => message(status, stage);
-  setBusy(true);
-  message(status, '正在准备提示词增强…');
+function syncReuseButton() {
+  reusePromptsButton.disabled = busy || readingPrompts || !preview || Boolean(preview.pixelated);
+}
+
+reusePromptsButton.addEventListener('click', async () => {
+  const item = preview;
+  if (reusePromptsButton.disabled || !item) return;
+  readingPrompts = true;
+  syncReuseButton();
   try {
-    const enhanced = await invoke<{ prompt: string }>('enhance_prompt', { prompt: text, progress });
-    prompt.value = enhanced.prompt;
-    message(status, '提示词已增强，可以继续编辑。');
-  } catch (error) {
-    message(status, String(error), true);
-  } finally {
-    setBusy(false);
+    const saved = await invoke<ImagePrompts>('image_prompts', { id: item.id });
+    if (busy || preview !== item) return;
+    if (mode === 'pixelate') textMode.click();
+    prompt.value = saved.positive;
+    negative.value = saved.negative;
     prompt.focus();
+  } catch (error) {
+    if (preview === item) message(el('image-result-status'), String(error), true);
+  } finally {
+    readingPrompts = false;
+    syncReuseButton();
   }
 });
 
@@ -614,6 +621,7 @@ form.addEventListener('submit', async event => {
       const references = mode === 'edit' ? await Promise.all(sources.edit.map(async ({ input }) =>
         input instanceof File ? { data: await encodeImage(input) } : { id: input.id })) : undefined;
       data = { mode, prompt: prompt.value, negative_prompt: negative.value, slg: slg.checked,
+        enhance: (mode === 'text' || mode === 'layout') && enhance.checked,
         steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
         boxes: mode === 'layout' ? boxes() : undefined, references };
     }

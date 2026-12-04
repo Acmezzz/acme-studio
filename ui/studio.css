@@ -91,7 +91,8 @@ dialog label { margin-top: 18px; }
 #image-ratio:focus-visible, #layout-selection:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #layout-selection { margin-top: 9px; height: 34px; font-size: 13px; }
 .source-heading, .prompt-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.prompt-heading button { min-height: 27px; margin-bottom: 6px; padding-inline: 8px; font-size: 12px; }
+.prompt-enhance { min-height: 27px; margin-bottom: 6px; font-size: 12px; }
+.prompt-enhance[hidden] { display: none; }
 .source-drop { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; padding: 8px; border: 1px dashed #45605a; border-radius: 8px; }
 .source-drop .hint { margin: 0; }
 .source-drop button { min-height: 30px; padding-inline: 8px; font-size: 13px; }

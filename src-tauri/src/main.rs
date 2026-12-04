@@ -229,11 +229,36 @@ async fn generate_image(app: AppHandle, mut data: Value, progress: Channel<Strin
     }).await.map_err(|e| e.to_string())?
 }
 
+fn embedded_prompts(path: &Path) -> Option<Value> {
+    let file = BufReader::new(fs::File::open(path).ok()?);
+    let png = png::Decoder::new(file).read_info().ok()?;
+    let prompt = png.info().uncompressed_latin1_text.iter().find(|chunk| chunk.keyword == "prompt")?;
+    let graph: Value = serde_json::from_str(&prompt.text).ok()?;
+    let sampler = graph.as_object()?.values().find(|node| node["class_type"] == "KSampler")?;
+    let caption = |side: &str| {
+        let id = sampler["inputs"][side][0].as_str()?;
+        let node = &graph[id];
+        match node["class_type"].as_str()? {
+            "CLIPTextEncode" => node["inputs"]["text"].as_str(),
+            "TextEncodeMOSSImageEdit" => node["inputs"]["prompt"].as_str(),
+            _ => None,
+        }
+    };
+    let positive = caption("positive")?;
+    let layout = serde_json::from_str::<Value>(positive).ok();
+    let positive = layout.as_ref().and_then(|layout| layout["summary"]["caption"].as_str()).unwrap_or(positive);
+    Some(json!({ "positive": positive, "negative": caption("negative")? }))
+}
+
 #[tauri::command]
-async fn enhance_prompt(app: AppHandle, prompt: String, progress: Channel<String>) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Studio>().request("enhance_prompt", json!({ "prompt": prompt }), progress)
-    }).await.map_err(|e| e.to_string())?
+fn image_prompts(state: State<'_, Studio>, id: String) -> Result<Value, String> {
+    let path = library_file(&state.root, "png", &id)?;
+    let metadata = fs::read(path.with_extension("json")).map_err(|e| format!("无法读取成品：{e}"))?;
+    let saved: Value = serde_json::from_slice(&metadata).map_err(|e| format!("无法读取成品：{e}"))?;
+    if let Some(prompts) = saved.get("prompts") {
+        return Ok(prompts.clone());
+    }
+    embedded_prompts(&path).ok_or_else(|| "这张图没有保存可复用的提示词。".into())
 }
 
 fn output_name(name: &str, extension: &str) -> Result<String, String> {
@@ -292,7 +317,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results, delete_result, enhance_prompt])
+        .invoke_handler(tauri::generate_handler![generate, export, generate_image, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {
@@ -306,7 +331,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{delete_library_entry, export_media, fs, json, library_file, media_path, new_entry, output_name, persist_entry, read_results};
+    use super::{delete_library_entry, embedded_prompts, export_media, fs, json, library_file, media_path, new_entry, output_name, persist_entry, read_results};
 
     #[test]
     fn validates_export_names() {
@@ -338,12 +363,13 @@ mod tests {
         for title in ["原图", "像素图"] {
             let entry = new_entry(root, "png").unwrap();
             fs::write(media_path(entry.path(), "png"), title).unwrap();
-            let mut item = json!({"width": 256, "height": 256});
+            let mut item = json!({"width": 256, "height": 256, "prompts": {"positive": "原始提示词", "negative": ""}});
             persist_entry(entry, title, &mut item).unwrap();
             ids.push(item["id"].as_str().unwrap().to_owned());
         }
         let saved = read_results(root, "png").unwrap();
         assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0]["prompts"], json!({"positive": "原始提示词", "negative": ""}));
         assert_ne!(ids[0], ids[1]);
         assert!(read_results(root, "wav").unwrap().is_empty());
         assert!(library_file(root, "png", "../result.png").is_err());
@@ -358,5 +384,23 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0]["id"].as_str(), Some(ids[1].as_str()));
         assert_eq!(fs::read_to_string(root.join("Outputs/原图.png")).unwrap(), "原图");
+    }
+
+    #[test]
+    fn recovers_prompts_from_a_legacy_layout_png() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("result.png");
+        let graph = json!({
+            "1": {"class_type": "CLIPTextEncode", "inputs": {"text": r#"{"summary":{"caption":"Layout caption"},"items":[]}"#}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "3": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["2", 0]}}
+        });
+        let mut encoder = png::Encoder::new(fs::File::create(&path).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.add_text_chunk("prompt".into(), graph.to_string()).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[0; 3]).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(embedded_prompts(&path), Some(json!({"positive": "Layout caption", "negative": ""})));
     }
 }

@@ -170,7 +170,7 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
-    if action in ("image_generate", "pixelate", "enhance_prompt"):
+    if action in ("image_generate", "pixelate"):
         if _model is not None:
             import gc
             import torch
@@ -188,9 +188,6 @@ def dispatch(action, data, report):
             finally:
                 import torch
                 torch.cuda.empty_cache()
-        if action == "enhance_prompt":
-            from image_engine import enhance_prompt
-            return enhance_prompt(data, report)
         from image_engine import generate as generate_image
         return generate_image(data, report)
     if action == "generate":

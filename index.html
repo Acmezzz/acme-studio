@@ -99,7 +99,7 @@
           <fieldset id="image-generation-settings" class="plain-fields">
             <div class="prompt-heading">
               <label for="image-prompt" id="image-prompt-label">正向提示词</label>
-              <button id="enhance-prompt" type="button">增强提示词</button>
+              <label id="enhance-prompt-option" class="image-slg prompt-enhance" title="生成时先增强正向提示词"><input id="enhance-prompt" type="checkbox" role="switch"> 提示词增强</label>
             </div>
             <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
             <div class="negative-field">
@@ -166,6 +166,7 @@
           </div>
           <div class="preview-footer">
             <button id="open-viewer" type="button" disabled>查看大图</button>
+            <button id="reuse-prompts" type="button" disabled>复用提示词</button>
             <button id="edit-from-result" type="button" disabled>用作参考</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button class="outline" id="image-export" type="button" disabled>导出 PNG</button>

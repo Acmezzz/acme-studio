@@ -117,9 +117,8 @@ def layout_prompt(prompt, boxes, width, height):
         items.append(item)
     if not items:
         raise ValueError("请先添加一个版式框。")
-    return json.dumps({"summary": {"caption": prompt}, "items": items,
-                       "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"},
-                      ensure_ascii=False)
+    return {"summary": {"caption": prompt}, "items": items,
+            "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"}
 
 
 def workflow(mode, prompt, width, height, seed, sources=(), *, negative_prompt=None, steps=None, slg=True):
@@ -198,10 +197,7 @@ def run_workflow(graph, output, report, stage, timeout=1200):
     raise TimeoutError("图像引擎响应超时，请重试。")
 
 
-def enhance_prompt(data, report):
-    prompt = data["prompt"].strip()
-    if not prompt:
-        raise ValueError("请先填写正向提示词。")
+def enhance_prompt(prompt, report):
     template = json.loads(TEXT_TEMPLATE.read_text(encoding="utf-8"))
     nodes = template["definitions"]["subgraphs"][0]["nodes"]
     settings = next(n["widgets_values_named"] for n in nodes if n["type"] == "TextGenerateV2")
@@ -213,12 +209,11 @@ def enhance_prompt(data, report):
             **settings, "clip": ["1", 0], "prompt": prompt, "system_prompt": system}},
         "3": {"class_type": "PreviewAny", "inputs": {"source": ["2", 0]}},
     }
-    start(report)
     result = run_workflow(graph, "3", report, "正在增强提示词…")
     enhanced = result["text"][0].strip()
     if not enhanced or enhanced == "None":
         raise RuntimeError("提示词增强没有返回文本，请重试。")
-    return {"prompt": enhanced}
+    return enhanced
 
 
 def generate(data, report):
@@ -235,8 +230,7 @@ def generate(data, report):
     steps = data.get("steps")
     if steps is not None and (type(steps) is not int or not 1 <= steps <= 10000):
         raise ValueError("迭代次数须为 1–10000 之间的整数。")
-    if mode == "layout":
-        prompt = layout_prompt(prompt, data["boxes"], width, height)
+    layout = layout_prompt(prompt, data["boxes"], width, height) if mode == "layout" else None
     out = Path(data["out"]).resolve()
     if out.suffix.lower() != ".png" or out.exists():
         raise ValueError("输出应为新的 PNG 文件。")
@@ -256,15 +250,24 @@ def generate(data, report):
         for image in references:
             payload = Path(image["path"]).read_bytes() if "path" in image else b64decode(image["data"], validate=True)
             sources.append(upload(payload))
+        negative = data.get("negative_prompt")
+        if negative is None:
+            negative = f"nsfw, {NEGATIVE}" if mode == "edit" else NEGATIVE
+        prompts = {"positive": data["prompt"], "negative": negative}
+        if mode in ("text", "layout") and data.get("enhance"):
+            prompt = enhance_prompt(prompt, report)
+        if layout is not None:
+            layout["summary"]["caption"] = prompt
+            prompt = json.dumps(layout, ensure_ascii=False)
         graph, preview = workflow(mode, prompt, width, height, seed, sources,
-                                  negative_prompt=data.get("negative_prompt"), steps=steps,
+                                  negative_prompt=negative, steps=steps,
                                   slg=data.get("slg", True))
         result = run_workflow(graph, preview, report, "正在加载权重或生成图像…")
         image = request("/view?" + urlencode(result["images"][0]))
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open("xb") as file:
             file.write(image)
-        return {"path": str(out), "width": width, "height": height, "seed": seed}
+        return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts}
     finally:
         for source in sources:
             (RUNTIME / "input" / source).unlink(missing_ok=True)
