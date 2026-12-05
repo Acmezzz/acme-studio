@@ -64,7 +64,7 @@ function blendEdges(image: HTMLCanvasElement, ctx: CanvasRenderingContext2D, axi
   ctx.putImageData(pixels, 0, 0);
 }
 
-export function previewAsset(output: HTMLCanvasElement, image: HTMLCanvasElement, axis: LoopAxis) {
+export function previewAsset(output: HTMLCanvasElement, image: HTMLCanvasElement, axis: LoopAxis, anchor: boolean) {
   const columns = axis === 'x' ? 2 : 1;
   const rows = axis === 'y' ? 2 : 1;
   const scale = Math.min(1, 460 / (image.width * columns), 320 / (image.height * rows));
@@ -79,10 +79,44 @@ export function previewAsset(output: HTMLCanvasElement, image: HTMLCanvasElement
   ctx.strokeStyle = '#4de1cf';
   if (axis === 'x') ctx.fillStyle = '#4de1cf', ctx.fillRect(width, 0, 1, output.height);
   if (axis === 'y') ctx.fillStyle = '#4de1cf', ctx.fillRect(0, height, output.width, 1);
-  if (!axis) {
+  if (!axis && anchor) {
     ctx.beginPath();
     ctx.moveTo(output.width / 2 - 8, output.height - 1);
     ctx.lineTo(output.width / 2 + 8, output.height - 1);
     ctx.stroke();
   }
+}
+
+
+export function gridCrops(source: HTMLImageElement, crop: Crop, columns: number, rows: number) {
+  const width = source.naturalWidth - crop.left - crop.right;
+  const height = source.naturalHeight - crop.top - crop.bottom;
+  if (width < columns || height < rows) throw new Error('裁切范围小于素材网格。');
+  const cells: Crop[] = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      cells.push({
+        left: crop.left + Math.floor(x * width / columns),
+        right: crop.right + width - Math.floor((x + 1) * width / columns),
+        top: crop.top + Math.floor(y * height / rows),
+        bottom: crop.bottom + height - Math.floor((y + 1) * height / rows),
+      });
+    }
+  }
+  return cells;
+}
+
+export function drawGrid(output: HTMLCanvasElement, columns: number, rows: number) {
+  const ctx = output.getContext('2d')!;
+  ctx.strokeStyle = '#4de1cf';
+  ctx.beginPath();
+  for (let x = 1; x < columns; x++) {
+    ctx.moveTo(x * output.width / columns, 0);
+    ctx.lineTo(x * output.width / columns, output.height);
+  }
+  for (let y = 1; y < rows; y++) {
+    ctx.moveTo(0, y * output.height / rows);
+    ctx.lineTo(output.width, y * output.height / rows);
+  }
+  ctx.stroke();
 }

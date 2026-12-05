@@ -253,6 +253,10 @@
             <label>下 <input id="png-bottom" type="number" min="0" value="0"></label>
           </div>
           <label id="png-trim-row"><input id="png-trim" type="checkbox" checked> 裁掉外圈完全透明的像素</label>
+          <div class="asset-crop" id="png-grid-row">
+            <label>素材列数 <input id="png-columns" type="number" min="1" max="8" value="1"></label>
+            <label>素材行数 <input id="png-rows" type="number" min="1" max="8" value="1"></label>
+          </div>
           <div class="asset-crop" id="png-loop-row">
             <label>循环方向 <select id="png-loop"><option value="">不循环</option><option value="x">横向</option><option value="y">纵向</option></select></label>
             <label>边缘融合（像素） <input id="png-overlap" type="number" min="1" max="256" value="32"></label>

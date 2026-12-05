@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { runBatch } from './batch';
-import { prepareAsset, previewAsset, type LoopAxis } from './project_asset';
+import { drawGrid, gridCrops, prepareAsset, previewAsset, type LoopAxis } from './project_asset';
 import { alignment, lockedSizes, maxArea, maxSide, megapixel, minArea } from './image-size';
 import { imageDragType, resultLibrary, showLibrary, type LibraryItem } from './library';
 import { encodeImage } from './image-source';
@@ -707,6 +707,8 @@ const assetProject = el<HTMLInputElement>('png-project');
 const loopAxis = el<HTMLSelectElement>('png-loop');
 const overlap = el<HTMLInputElement>('png-overlap');
 const trim = el<HTMLInputElement>('png-trim');
+const gridColumns = el<HTMLInputElement>('png-columns');
+const gridRows = el<HTMLInputElement>('png-rows');
 const replaceAsset = el<HTMLInputElement>('png-replace');
 const assetPreview = el<HTMLCanvasElement>('png-preview');
 const cropFields = ['left', 'top', 'right', 'bottom'] as const;
@@ -719,6 +721,7 @@ function renderProjectAsset() {
   el('png-project-options').hidden = !project;
   el('png-original-options').hidden = project;
   el('png-trim-row').hidden = !prop;
+  el('png-grid-row').hidden = !prop;
   el('png-loop-row').hidden = prop;
   const resultInfo = el('png-preview-info');
   el('png-project-help').textContent = prop
@@ -729,10 +732,16 @@ function renderProjectAsset() {
   cropFields.forEach((key, index) => { crop[key] = Math.max(0, Math.floor(Number(cropInputs[index].value) || 0)); });
   const axis = (prop ? '' : loopAxis.value) as LoopAxis;
   try {
-    const image = prepareAsset(output, crop, prop && trim.checked, axis, Number(overlap.value) || 1);
-    previewAsset(assetPreview, image, axis);
-    resultInfo.textContent = image.width + ' × ' + image.height + (axis ? ' · 亮线标出拼缝' : prop ? ' · 亮线标出脚底锚点' : '');
-    return { image, axis, crop };
+    const columns = prop ? Math.min(8, Math.max(1, Math.floor(Number(gridColumns.value) || 1))) : 1;
+    const rows = prop ? Math.min(8, Math.max(1, Math.floor(Number(gridRows.value) || 1))) : 1;
+    const multiple = columns * rows > 1;
+    const cells = gridCrops(output, crop, columns, rows);
+    const image = prepareAsset(output, crop, prop && !multiple && trim.checked, axis, Number(overlap.value) || 1);
+    previewAsset(assetPreview, image, axis, prop && !multiple);
+    if (multiple) drawGrid(assetPreview, columns, rows);
+    resultInfo.textContent = multiple ? columns + ' 列 × ' + rows + ' 行 · 按行编号导出' :
+      image.width + ' × ' + image.height + (axis ? ' · 亮线标出拼缝' : prop ? ' · 亮线标出脚底锚点' : '');
+    return { image, axis, crop, cells };
   } catch (error) {
     assetPreview.width = assetPreview.height = 1;
     resultInfo.textContent = String(error);
@@ -740,7 +749,7 @@ function renderProjectAsset() {
 }
 el('png-export').addEventListener('input', event => {
   if (event.target === assetPreset || event.target === loopAxis || event.target === overlap ||
-      event.target === trim || cropInputs.includes(event.target as HTMLInputElement)) renderProjectAsset();
+      event.target === trim || event.target === gridRows || event.target === gridColumns || cropInputs.includes(event.target as HTMLInputElement)) renderProjectAsset();
 });
 output.addEventListener('load', () => { if (exportDialog.open) renderProjectAsset(); });
 exportButton.addEventListener('click', () => {
@@ -757,23 +766,47 @@ el<HTMLFormElement>('png-export').addEventListener('submit', async event => {
   try {
     const destination = folder.value.trim();
     let path: string;
+    let saved = 1;
     if (assetPreset.value === 'original') {
       path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value, folder: destination || null });
       localStorage.setItem('png-export-folder', destination);
     } else {
       const asset = renderProjectAsset();
       if (!asset) throw new Error('请先确认裁切预览。');
-      path = await invoke<string>('export_project_asset', {
-        req: { project: assetProject.value.trim(), name: name.value, replace: replaceAsset.checked,
-        image: asset.image.toDataURL('image/png').split(',')[1], preset: assetPreset.value,
-        sourceId: preview.id, axis: asset.axis, crop: asset.crop, overlap: Number(overlap.value) || 1 },
-      });
-      localStorage.setItem('png-project', assetProject.value.trim());
+      const common = {
+        project: assetProject.value.trim(), replace: replaceAsset.checked, preset: assetPreset.value,
+        sourceId: preview.id, axis: asset.axis, overlap: Number(overlap.value) || 1,
+      };
+      const multiple = asset.cells.length > 1;
+      saved = 0;
+      path = '';
+      for (const [index, crop] of asset.cells.entries()) {
+        let image = asset.image;
+        if (multiple) {
+          try {
+            image = prepareAsset(output, crop, trim.checked, '', 1);
+          } catch (error) {
+            if (String(error).includes('没有可见像素')) continue;
+            throw error;
+          }
+        }
+        const file = multiple ? name.value.trim().replace(/\.png$/i, '') + '-' + String(index + 1).padStart(2, '0') : name.value;
+        try {
+          path = await invoke<string>('export_project_asset', {
+            req: { ...common, name: file, image: image.toDataURL('image/png').split(',')[1], crop },
+          });
+          saved++;
+        } catch (error) {
+          throw new Error(saved ? '已导出 ' + saved + ' 张。第 ' + (index + 1) + ' 张失败：' + String(error) : String(error));
+        }
+      }
+      if (!saved) throw new Error('素材网格里没有可见像素。');
+      localStorage.setItem('png-project', common.project);
     }
     exportedPath = path;
     showFolder.hidden = false;
     exportDialog.close();
-    message(el('image-result-status'), '已保存到 ' + path);
+    message(el('image-result-status'), saved > 1 ? '已导出 ' + saved + ' 张素材。可打开导出文件夹查看。' : '已保存到 ' + path);
   } catch (error) {
     message(el('png-error'), String(error), true);
   } finally {
