@@ -42,7 +42,7 @@ const status = el('image-status');
 const cancelButton = el<HTMLButtonElement>('image-cancel');
 const output = el<HTMLImageElement>('image-output');
 const viewer = el<HTMLDialogElement>('image-viewer');
-const viewerImage = el<HTMLImageElement>('viewer-image');
+const viewerContent = el('viewer-content');
 const viewerStage = el('viewer-stage');
 const fitButton = el<HTMLButtonElement>('viewer-fit');
 const actualButton = el<HTMLButtonElement>('viewer-actual');
@@ -54,8 +54,6 @@ const prevButton = el<HTMLButtonElement>('viewer-prev');
 const nextButton = el<HTMLButtonElement>('viewer-next');
 const openViewerButton = el<HTMLButtonElement>('open-viewer');
 const tileButton = el<HTMLButtonElement>('tile-preview');
-const tileDialog = el<HTMLDialogElement>('tile-dialog');
-const tileGrid = el('tile-grid');
 const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
 const reuseRecipeButton = el<HTMLButtonElement>('reuse-recipe');
 const exportButton = el<HTMLButtonElement>('image-export');
@@ -72,6 +70,7 @@ let mode: Mode = 'text';
 let busy = false;
 let fitted = true;
 let scale = 1;
+let tilePreview = false;
 let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
@@ -473,8 +472,10 @@ el('image-library').addEventListener('click', event => {
 
 function setZoom(next: number | 'fit', anchorX = viewerStage.clientWidth / 2, anchorY = viewerStage.clientHeight / 2) {
   if (!preview || !viewer.open) return;
-  const { width, height } = preview;
-  const before = viewerImage.getBoundingClientRect();
+  const repeats = tilePreview ? 2 : 1;
+  const width = preview.width * repeats;
+  const height = preview.height * repeats;
+  const before = viewerContent.getBoundingClientRect();
   const stage = viewerStage.getBoundingClientRect();
   const x = before.width ? (stage.left + anchorX - before.left) / before.width : 0.5;
   const y = before.height ? (stage.top + anchorY - before.top) / before.height : 0.5;
@@ -483,28 +484,42 @@ function setZoom(next: number | 'fit', anchorX = viewerStage.clientWidth / 2, an
   scale = next === 'fit'
     ? Math.min(8, viewerStage.clientWidth / width, viewerStage.clientHeight / height)
     : Math.max(0.01, Math.min(8, next));
-  viewerImage.style.width = `${width * scale}px`;
-  viewerImage.style.height = `${height * scale}px`;
+  viewerContent.style.width = `${width * scale}px`;
+  viewerContent.style.height = `${height * scale}px`;
   zoomSlider.valueAsNumber = Math.round(scale * 100);
   zoomLabel.value = `${(scale * 100).toFixed(scale < 0.1 ? 1 : 0)}%`;
   fitButton.setAttribute('aria-pressed', String(fitted));
-  viewerStage.scrollTo(x * width * scale - anchorX, y * height * scale - anchorY);
+  const resized = viewerContent.getBoundingClientRect();
+  viewerStage.scrollBy(resized.left - stage.left + x * resized.width - anchorX,
+    resized.top - stage.top + y * resized.height - anchorY);
   viewerStage.classList.toggle('pannable', viewerStage.scrollWidth > viewerStage.clientWidth || viewerStage.scrollHeight > viewerStage.clientHeight);
 }
 
 function updateViewer(item: Preview) {
-  viewerImage.src = convertFileSrc(item.path);
-  viewerImage.classList.toggle('pixelated', Boolean(item.pixelated));
-  el('viewer-title').textContent = item.title;
-  el('viewer-size').textContent = `${item.width} × ${item.height}`;
+  const url = convertFileSrc(item.path);
+  const images = Array.from({ length: tilePreview ? 4 : 1 }, (_, i) => {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = i === 0 ? item.title : '';
+    img.draggable = false;
+    img.classList.toggle('pixelated', Boolean(item.pixelated));
+    return img;
+  });
+  viewerContent.replaceChildren(...images);
+  el('viewer-title').textContent = tilePreview ? '循环拼接预览' : item.title;
+  el('viewer-size').textContent = tilePreview
+    ? '2 × 2 平铺 · 滚轮缩放 · 拖动查看'
+    : `${item.width} × ${item.height}`;
   prevButton.disabled = !library.hasNeighbor(-1);
   nextButton.disabled = !library.hasNeighbor(1);
   setZoom(fitted ? 'fit' : scale);
 }
 
-function openViewer() {
+function openViewer(tiled = false) {
   if (!preview || viewer.open) return;
   fitted = true;
+  tilePreview = tiled;
+  viewerContent.classList.toggle('tiled', tiled);
   viewer.showModal();
   updateViewer(preview);
 }
@@ -548,23 +563,9 @@ function acceptResultDrop(target: HTMLElement, acceptsDrop: () => boolean) {
 acceptResultDrop(pixelMode, () => true);
 acceptResultDrop(el('image-source-drop'), () => mode === 'pixelate');
 
-openViewerButton.addEventListener('click', openViewer);
-tileButton.addEventListener('click', () => {
-  if (!preview) return;
-  const url = convertFileSrc(preview.path);
-  const tiles = Array.from({ length: 4 }, () => {
-    const img = document.createElement('img');
-    img.alt = '';
-    img.src = url;
-    img.classList.toggle('pixelated', Boolean(preview?.pixelated));
-    return img;
-  });
-  tileGrid.replaceChildren(...tiles);
-  tileGrid.style.width = Math.min(720, 480 * preview.width / preview.height) + 'px';
-  tileDialog.showModal();
-});
-tileDialog.addEventListener('close', () => tileGrid.replaceChildren());
-output.addEventListener('dblclick', openViewer);
+openViewerButton.addEventListener('click', () => openViewer());
+tileButton.addEventListener('click', () => openViewer(true));
+output.addEventListener('dblclick', () => openViewer());
 el('viewer-close').addEventListener('click', () => viewer.close());
 prevButton.addEventListener('click', () => library.move(-1));
 nextButton.addEventListener('click', () => library.move(1));
@@ -638,7 +639,7 @@ async function reuseImageSettings(full: boolean) {
       }
       if (recipe?.steps != null) steps.value = String(recipe.steps);
       if (recipe?.slg != null) slg.checked = recipe.slg;
-      if (recipe?.enhance != null) enhance.checked = recipe.enhance;
+      enhance.checked = recipe?.enhance === true;
       seed.value = recipe?.seed == null ? '' : String(recipe.seed);
       count.value = '1';
       if (saved.mode === 'layout' && recipe?.boxes) {

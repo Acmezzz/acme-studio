@@ -133,7 +133,7 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .result-list small { color: var(--muted); font-size: 11px; }
 #image-viewer { width: calc(100vw - 40px); height: calc(100vh - 40px); max-width: none; max-height: none; padding: 0; }
 #image-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.viewer-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.viewer-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 15px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .viewer-info { min-width: 0; }
 .viewer-info h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer-actions { display: flex; flex-shrink: 0; gap: 6px; }
@@ -142,14 +142,13 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #viewer-percent { min-width: 4.5ch; text-align: right; align-self: center; font: 12px Consolas, monospace; }
 .viewer-stage { display: flex; overflow: auto; background: #0d1415; overscroll-behavior: contain; }
 .viewer-stage.fitted { overflow: hidden; }
-.viewer-stage img { display: block; flex: none; margin: auto; user-select: none; }
-#tile-dialog { width: max-content; max-width: calc(100vw - 32px); }
-.tile-grid { margin: 12px auto 0; max-width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tile-grid img { display: block; width: 100%; height: auto; }
-.tile-grid, .viewer-stage img, #image-output {
+.viewer-content { flex: none; margin: auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.viewer-content.tiled { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.viewer-content img { display: block; width: 100%; height: 100%; user-select: none; }
+.viewer-content, #image-output {
   background: repeating-conic-gradient(#34403f 0 25%, #25302f 0 50%) 0 0 / 24px 24px;
 }
-.viewer-stage.pannable { cursor: grab; }
+.viewer-stage.pannable { cursor: grab; touch-action: none; }
 .viewer-stage.pannable:active { cursor: grabbing; }
 #layout-editor { min-width: 0; margin-inline: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 #layout-editor > legend { padding: 0 4px; font-size: 13px; font-weight: 620; }
