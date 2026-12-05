@@ -528,7 +528,7 @@ const library = resultLibrary('png', el('image-library'), (item: Preview) =>
   `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true), item => {
     if (pixelSource && !(pixelSource.input instanceof File) && pixelSource.input.id === item.id) setSource();
-  }, () => !busy, openViewer);
+  }, () => !busy, () => openViewer());
 
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
 
