@@ -12,7 +12,8 @@ type Mode = 'text' | 'layout' | 'pixelate';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
-type ImagePrompts = { positive: string; negative: string; mode: Exclude<Mode, 'pixelate'> };
+type ImagePrompts = { positive: string; negative: string; mode: Exclude<Mode, 'pixelate'>;
+  recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean; boxes?: Box[] } };
 type ImageSource = { input: File | Preview; url: string; title: string };
 
 const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]');
@@ -24,6 +25,7 @@ const negative = el<HTMLTextAreaElement>('image-negative');
 const steps = el<HTMLInputElement>('image-steps');
 const count = el<HTMLInputElement>('image-count');
 const slg = el<HTMLInputElement>('image-slg');
+const seed = el<HTMLInputElement>('image-seed');
 const source = el<HTMLInputElement>('image-source');
 const pickSource = el<HTMLButtonElement>('pick-source');
 const sourceList = el<HTMLUListElement>('source-list');
@@ -35,6 +37,7 @@ const editor = el<HTMLFieldSetElement>('layout-editor');
 const layout = el('layout-items');
 const boxSelection = el<HTMLSelectElement>('layout-selection');
 const board = el('layout-board');
+const underlay = el<HTMLButtonElement>('layout-underlay');
 const status = el('image-status');
 const cancelButton = el<HTMLButtonElement>('image-cancel');
 const output = el<HTMLImageElement>('image-output');
@@ -50,13 +53,21 @@ const paneButtons = document.querySelectorAll<HTMLButtonElement>('[data-image-pa
 const prevButton = el<HTMLButtonElement>('viewer-prev');
 const nextButton = el<HTMLButtonElement>('viewer-next');
 const openViewerButton = el<HTMLButtonElement>('open-viewer');
+const tileButton = el<HTMLButtonElement>('tile-preview');
+const tileDialog = el<HTMLDialogElement>('tile-dialog');
+const tileGrid = el('tile-grid');
 const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
+const reuseRecipeButton = el<HTMLButtonElement>('reuse-recipe');
 const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
 const clarity = el<HTMLInputElement>('pixel-clarity');
 const restoreSize = el<HTMLInputElement>('pixel-restore-size');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
+const folder = el<HTMLInputElement>('png-folder');
+const showFolder = el<HTMLButtonElement>('show-png-folder');
+let exportedPath = '';
+folder.value = localStorage.getItem('png-export-folder') ?? '';
 let mode: Mode = 'text';
 let busy = false;
 let fitted = true;
@@ -69,7 +80,7 @@ const resultActions = [exportButton, pixelButton];
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, count: count.value, slg: slg.checked,
-    ratio: ratio.value, width: width.value, height: height.value };
+    ratio: ratio.value, width: width.value, height: height.value, seed: seed.value };
 }
 
 const settings = {
@@ -120,6 +131,7 @@ modes.forEach(button => button.addEventListener('click', () => {
   ratio.value = values.ratio;
   width.value = values.width;
   height.value = values.height;
+  seed.value = values.seed;
   syncSizeControls();
   updateCanvasSize();
 }));
@@ -243,7 +255,7 @@ ratio.addEventListener('change', applyRatio);
 const positions = [['x', '左'], ['y', '上'], ['w', '宽'], ['h', '高']] as const;
 let activeBox: HTMLFieldSetElement | undefined;
 
-function addBox(kind: Box['kind']) {
+function addBox(kind: Box['kind'], saved?: Box) {
   const field = document.createElement('fieldset');
   field.dataset.kind = kind;
   field.className = 'layout-box';
@@ -286,8 +298,14 @@ function addBox(kind: Box['kind']) {
     else editor.querySelector<HTMLButtonElement>('[data-add-box]')?.focus();
   });
   field.append(grid, remove);
+  if (saved) {
+    text.value = saved.text;
+    for (const [key] of positions) boxField(field, key).value = String(saved[key]);
+    if (kind === 'text') boxField(field, 'caption').value = saved.caption ?? '';
+  }
   layout.append(field);
   activeBox = field;
+  if (saved) return;
   updateBoard();
   text.focus();
 }
@@ -321,7 +339,7 @@ function selectBox(field: HTMLFieldSetElement) {
     const panel = item as HTMLFieldSetElement;
     const selected = panel === field;
     panel.hidden = panel.disabled = !selected;
-    board.children[index].classList.toggle('selected', selected);
+    board.querySelector<HTMLElement>(`.layout-mark[data-index="${index}"]`)?.classList.toggle('selected', selected);
     if (selected) boxSelection.selectedIndex = index;
   });
 }
@@ -348,7 +366,19 @@ function updateBoard() {
   boxSelection.replaceChildren(...options);
   boxSelection.hidden = options.length < 2;
   if (activeBox) selectBox(activeBox);
+  if (preview && underlay.getAttribute('aria-pressed') === 'true') {
+    const reference = document.createElement('img');
+    reference.className = 'layout-underlay';
+    reference.alt = '';
+    reference.src = convertFileSrc(preview.path);
+    board.prepend(reference);
+  }
 }
+
+underlay.addEventListener('click', () => {
+  underlay.setAttribute('aria-pressed', String(underlay.getAttribute('aria-pressed') !== 'true'));
+  updateBoard();
+});
 
 let drag: { id: number; startX: number; startY: number; canvas: DOMRect;
   original: Bounds; field: HTMLFieldSetElement; mark: HTMLElement; resize: boolean } | undefined;
@@ -403,6 +433,8 @@ updateCanvasSize();
 
 function showPreview(item: Preview | undefined) {
   preview = item;
+  underlay.disabled = !preview || busy;
+  updateBoard();
   syncReuseButton();
   if (!item) {
     output.removeAttribute('src');
@@ -410,6 +442,7 @@ function showPreview(item: Preview | undefined) {
     el('image-empty').hidden = false;
     el('image-size').textContent = '';
     openViewerButton.disabled = true;
+    tileButton.disabled = true;
     resultActions.forEach(button => { button.disabled = true; });
     if (viewer.open) viewer.close();
     message(el('image-result-status'), '');
@@ -421,6 +454,7 @@ function showPreview(item: Preview | undefined) {
   el('image-empty').hidden = true;
   el('image-size').textContent = `${item.width} × ${item.height}`;
   openViewerButton.disabled = false;
+  tileButton.disabled = false;
   name.value = (item.pixelated ? 'pixel-' : 'image-') + Date.now();
   resultActions.forEach(button => { button.disabled = busy; });
   message(el('image-result-status'), '');
@@ -515,6 +549,21 @@ acceptResultDrop(pixelMode, () => true);
 acceptResultDrop(el('image-source-drop'), () => mode === 'pixelate');
 
 openViewerButton.addEventListener('click', openViewer);
+tileButton.addEventListener('click', () => {
+  if (!preview) return;
+  const url = convertFileSrc(preview.path);
+  const tiles = Array.from({ length: 4 }, () => {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = url;
+    img.classList.toggle('pixelated', Boolean(preview?.pixelated));
+    return img;
+  });
+  tileGrid.replaceChildren(...tiles);
+  tileGrid.style.width = Math.min(720, 480 * preview.width / preview.height) + 'px';
+  tileDialog.showModal();
+});
+tileDialog.addEventListener('close', () => tileGrid.replaceChildren());
 output.addEventListener('dblclick', openViewer);
 el('viewer-close').addEventListener('click', () => viewer.close());
 prevButton.addEventListener('click', () => library.move(-1));
@@ -562,9 +611,10 @@ function setBusy(value: boolean) {
 
 function syncReuseButton() {
   reusePromptsButton.disabled = busy || readingPrompts || !preview || Boolean(preview.pixelated);
+  reuseRecipeButton.disabled = reusePromptsButton.disabled;
 }
 
-reusePromptsButton.addEventListener('click', async () => {
+async function reuseImageSettings(full: boolean) {
   const item = preview;
   if (reusePromptsButton.disabled || !item) return;
   readingPrompts = true;
@@ -577,6 +627,30 @@ reusePromptsButton.addEventListener('click', async () => {
     selectPane('settings');
     prompt.value = saved.positive;
     negative.value = saved.negative;
+    if (full) {
+      const recipe = saved.recipe;
+      if (recipe?.width && recipe.height) {
+        ratio.selectedIndex = ratio.options.length - 1;
+        width.value = String(recipe.width);
+        height.value = String(recipe.height);
+        syncSizeControls();
+        updateCanvasSize();
+      }
+      if (recipe?.steps != null) steps.value = String(recipe.steps);
+      if (recipe?.slg != null) slg.checked = recipe.slg;
+      if (recipe?.enhance != null) enhance.checked = recipe.enhance;
+      seed.value = recipe?.seed == null ? '' : String(recipe.seed);
+      count.value = '1';
+      if (saved.mode === 'layout' && recipe?.boxes) {
+        activeBox = undefined;
+        layout.replaceChildren();
+        for (const box of recipe.boxes) addBox(box.kind, box);
+        updateBoard();
+      }
+      message(status, recipe?.steps != null
+        ? '已恢复设置。清空种子可以生成新变体。'
+        : '已恢复这张旧图保存的信息。请核对版式框和采样设置。');
+    }
     prompt.focus();
   } catch (error) {
     if (preview === item) message(el('image-result-status'), String(error), true);
@@ -584,7 +658,10 @@ reusePromptsButton.addEventListener('click', async () => {
     readingPrompts = false;
     syncReuseButton();
   }
-});
+}
+
+reusePromptsButton.addEventListener('click', () => reuseImageSettings(false));
+reuseRecipeButton.addEventListener('click', () => reuseImageSettings(true));
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -609,7 +686,7 @@ form.addEventListener('submit', async event => {
     const complete = await runBatch(total, cancelButton, (text, error) => message(status, text, error),
       (progress, seed) => invoke<Preview>('generate_image', {
         data: pixelating ? data : { ...data, seed }, progress,
-      }), library.add);
+      }), library.add, seed.value === '' ? undefined : seed.valueAsNumber);
     if (complete) selectPane('preview');
   } catch (error) {
     message(status, String(error), true);
@@ -619,6 +696,9 @@ form.addEventListener('submit', async event => {
 });
 
 const save = el<HTMLButtonElement>('png-save');
+showFolder.addEventListener('click', () => {
+  invoke('show_export', { path: exportedPath }).catch(error => message(el('image-result-status'), String(error), true));
+});
 exportButton.addEventListener('click', () => {
   message(el('png-error'), '');
   exportDialog.showModal();
@@ -630,9 +710,13 @@ el<HTMLFormElement>('png-export').addEventListener('submit', async event => {
   if (save.disabled || !preview) return;
   save.disabled = true;
   try {
-    const path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value });
+    const destination = folder.value.trim();
+    const path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value, folder: destination || null });
+    localStorage.setItem('png-export-folder', destination);
+    exportedPath = path;
+    showFolder.hidden = false;
     exportDialog.close();
-    message(el('image-result-status'), '已保存：' + path.split(/[\\/]/).pop());
+    message(el('image-result-status'), '已保存到 ' + path);
   } catch (error) {
     message(el('png-error'), String(error), true);
   } finally {

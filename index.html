@@ -141,8 +141,9 @@
               <div class="layout-actions">
                 <button type="button" data-add-box="text">+ 文字框</button>
                 <button type="button" data-add-box="object">+ 物体框</button>
+                <button type="button" id="layout-underlay" aria-pressed="false">显示成品底图</button>
               </div>
-              <p class="hint">拖动框移动，拖动右下角缩放。</p>
+              <p class="hint">拖动框移动，拖动右下角缩放。底图只用于对照。</p>
               <select id="layout-selection" aria-label="选择版式框" hidden></select>
               <div id="layout-items"></div>
             </fieldset>
@@ -157,7 +158,10 @@
                 <label for="image-count">数量 <small>1–16</small></label>
                 <input id="image-count" type="number" min="1" max="16" step="1" value="1" required>
               </div>
-              <label class="image-slg"><input id="image-slg" type="checkbox" role="switch" checked> SLG</label>
+              <label class="image-slg" title="构图引导，用于加强提示词对布局的影响"><input id="image-slg" type="checkbox" role="switch" checked> 构图引导</label>
+              <label class="field" for="image-seed">固定种子 <small>可选</small>
+                <input id="image-seed" type="number" min="0" max="4294967295" step="1" placeholder="自动随机">
+              </label>
             </fieldset>
             <button id="image-cancel" type="button" hidden>取消</button>
             <button id="image-run" class="primary" type="submit">生成图像</button>
@@ -166,7 +170,7 @@
         </form>
         <section class="card image-result" aria-labelledby="image-result-heading">
           <div class="section-heading">
-            <h2 id="image-result-heading">预览</h2><span class="format" id="image-size"></span>
+            <h2 id="image-result-heading">成品预览</h2><span class="format" id="image-size"></span>
           </div>
           <div class="image-preview">
             <p id="image-empty">生成图像，或从左侧选取成品。</p>
@@ -174,10 +178,13 @@
           </div>
           <div class="preview-footer">
             <button id="open-viewer" type="button" disabled>查看大图</button>
+            <button id="tile-preview" type="button" disabled>检查拼接</button>
             <button id="reuse-prompts" type="button" disabled>复用提示词</button>
+            <button id="reuse-recipe" type="button" disabled>复用整套设置</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button class="primary" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
+          <button id="show-png-folder" type="button" hidden>打开导出文件夹</button>
           <p id="image-result-status" class="status" role="status"></p>
         </section>
       </div>
@@ -213,6 +220,13 @@
       </div>
       <div class="viewer-stage" id="viewer-stage"><img id="viewer-image" alt="成品大图" draggable="false"></div>
     </dialog>
+    <dialog id="tile-dialog" aria-labelledby="tile-heading">
+      <div class="viewer-heading">
+        <div class="viewer-info"><h2 id="tile-heading">循环拼接预览</h2><span class="format">2 × 2 · 用于检查水平和垂直接缝</span></div>
+        <form method="dialog"><button autofocus>关闭</button></form>
+      </div>
+      <div class="tile-grid" id="tile-grid"></div>
+    </dialog>
     <dialog id="export-dialog" aria-labelledby="export-heading">
       <form id="export">
         <h2 id="export-heading">导出 WAV</h2>
@@ -226,7 +240,8 @@
     <dialog id="image-export-dialog" aria-labelledby="png-heading">
       <form id="png-export">
         <h2 id="png-heading">导出 PNG</h2>
-        <p class="hint">文件保存到工作台的 Outputs 文件夹。</p>
+        <label for="png-folder">导出到文件夹</label>
+        <input id="png-folder" autocomplete="off" placeholder="粘贴完整路径，留空则保存到 Outputs">
         <label for="png-name">文件名</label>
         <div class="unit"><input id="png-name" required autofocus maxlength="200" autocomplete="off"><span>.png</span></div>
         <p id="png-error" class="status error" role="alert"></p>

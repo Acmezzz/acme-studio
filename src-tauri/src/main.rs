@@ -343,6 +343,9 @@ fn read_image_prompts(root: &Path, id: &str) -> Result<Value, String> {
     let saved: Value = serde_json::from_slice(&metadata).map_err(|e| format!("无法读取成品：{e}"))?;
     if let Some(prompts) = saved.get("prompts") {
         let mut prompts = prompts.clone();
+        prompts["recipe"] = saved.get("recipe").cloned().unwrap_or_else(|| json!({
+            "width": saved["width"], "height": saved["height"], "seed": saved["seed"]
+        }));
         if prompts["mode"].is_null() {
             prompts["mode"] = embedded_prompts(&path).map(|embedded| embedded["mode"].clone()).unwrap_or(json!("text"));
         } else if prompts["mode"] == "edit" {
@@ -374,9 +377,21 @@ fn output_name(name: &str, extension: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn export(state: State<'_, Studio>, kind: String, id: String, name: String) -> Result<PathBuf, String> {
+fn export(state: State<'_, Studio>, kind: String, id: String, name: String, folder: Option<PathBuf>) -> Result<PathBuf, String> {
     let preview = library_file(&state.root, &kind, &id)?;
-    export_media(&preview, &state.root.join("Outputs"), &name, &format!(".{kind}"))
+    let folder = folder.unwrap_or_else(|| state.root.join("Outputs"));
+    if !folder.is_absolute() {
+        return Err("请输入完整的文件夹路径。".into());
+    }
+    export_media(&preview, &folder, &name, &format!(".{kind}"))
+}
+
+#[tauri::command]
+fn show_export(path: PathBuf) -> Result<(), String> {
+    let folder = path.parent().filter(|p| path.is_file() && p.is_dir())
+        .ok_or("导出的文件已移动或删除。")?;
+    std::process::Command::new("explorer.exe").arg(folder).spawn().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn export_media(preview: &Path, folder: &Path, name: &str, extension: &str) -> Result<PathBuf, String> {
@@ -411,7 +426,7 @@ fn main() {
             app.manage(Studio::new(exe.parent().unwrap().to_owned()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, generate_image, cancel_generation, release_engine, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, show_export, generate_image, cancel_generation, release_engine, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

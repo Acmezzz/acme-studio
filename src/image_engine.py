@@ -233,4 +233,9 @@ def generate(data, report):
     rendered = RUNTIME / "temp" / result["images"][0]["filename"]
     out.parent.mkdir(parents=True, exist_ok=True)
     rendered.rename(out)
-    return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts}
+    recipe = {"width": width, "height": height, "seed": seed,
+              "steps": TEXT_SAMPLING["steps"] if steps is None else steps,
+              "slg": data.get("slg", True), "enhance": bool(data.get("enhance")),
+              "boxes": data["boxes"] if mode == "layout" else []}
+    return {"path": str(out), "width": width, "height": height, "seed": seed, "prompts": prompts,
+            "recipe": recipe}

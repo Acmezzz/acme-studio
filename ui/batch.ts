@@ -8,13 +8,14 @@ export async function runBatch<T>(
   report: (text: string, error?: boolean) => void,
   generate: (progress: Channel<string>, seed: number) => Promise<T>,
   save: (result: T) => void,
+  seed?: number,
 ) {
   if (running) {
     report('已有任务在运行，请等它完成或取消后再试。', true);
     return false;
   }
   running = true;
-  const firstSeed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const firstSeed = seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   let completed = 0;
   let cancellation: Promise<void> | undefined;
   const cancel = () => {
