@@ -58,16 +58,37 @@ function message(target: HTMLElement, text: string, error = false) {
 }
 
 const release = el<HTMLButtonElement>('release-engine');
+const engineFeedback = el('engine-status');
+const modelLabels: Record<string, string> = {
+  idle: '模型未加载', audio: '音效模型已加载', image: '图像模型已加载',
+  pixel: '像素化模型已加载', external: '模型由另一会话（如 MCP）占用',
+  reserved: '本会话保留显卡', busy: '模型正在处理任务',
+};
+let lastRelease = '';
+async function refreshEngineStatus() {
+  if (release.disabled || document.hidden) return;
+  try {
+    const state = await invoke<string>('engine_status');
+    message(engineFeedback, [modelLabels[state] ?? '模型状态未知', lastRelease].filter(Boolean).join(' · '));
+  } catch {
+    message(engineFeedback, '模型状态不可用');
+  }
+}
+void refreshEngineStatus();
+window.setInterval(refreshEngineStatus, 8000);
+window.addEventListener('focus', refreshEngineStatus);
 release.addEventListener('click', async () => {
   const feedback = el('engine-status');
   release.disabled = true;
   try {
     await invoke('release_engine');
-    message(feedback, '已释放模型占用。');
+    lastRelease = '已释放本会话模型';
+    message(feedback, lastRelease);
   } catch (error) {
     message(feedback, String(error), true);
   } finally {
     release.disabled = false;
+    if (!feedback.classList.contains('error')) void refreshEngineStatus();
   }
 });
 

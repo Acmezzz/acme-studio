@@ -171,6 +171,8 @@ def generate(data, report, waveform=False):
 
 def dispatch(action, data, report):
     global _model
+    if action == "model_status":
+        return {"model": model_status()}
     if action == "preview_layout":
         from layout_preview import preview_layout
 
@@ -221,10 +223,18 @@ def run(action, request, emit=None):
         return {"ok": False, "error": str(exc)}
 
 
-def claim_gpu():
-    global _gpu_lease
+def probe_gpu():
     if _gpu_lease is not None:
-        return
+        return "local"
+    try:
+        handle = open_gpu_lease()
+    except OSError:
+        return "external"
+    handle.close()
+    return "idle"
+
+
+def open_gpu_lease():
     import msvcrt
 
     path = ROOT / ".acme-gpu.lock"
@@ -236,8 +246,33 @@ def claim_gpu():
         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
         handle.close()
+        raise
+    return handle
+
+
+def claim_gpu():
+    global _gpu_lease
+    if _gpu_lease is not None:
+        return
+    try:
+        _gpu_lease = open_gpu_lease()
+    except OSError:
         raise RuntimeError("另一会话正在保留模型。请在桌面点「释放显存」，或调用 release_engine 后重试。") from None
-    _gpu_lease = handle
+
+
+def model_status():
+    lease = probe_gpu()
+    if lease != "local":
+        return lease
+    if _model is not None:
+        return "audio"
+    image = sys.modules.get("image_engine")
+    if image is not None and image.is_running():
+        return "image"
+    pixel = sys.modules.get("pixelate")
+    if pixel is not None and pixel.is_loaded():
+        return "pixel"
+    return "reserved"
 
 
 def serve():
@@ -276,6 +311,7 @@ def main():
     ck.add_argument("--expect-channels", type=int, choices=[1, 2])
     ck.add_argument("--max-leading-silence", type=float)
     ck.add_argument("--max-trailing-silence", type=float)
+    sub.add_parser("model-status", help=argparse.SUPPRESS)
     sub.add_parser("schema", help="查看生成参数、默认值及可选范围")
     sub.add_parser("serve", help=argparse.SUPPRESS)
     args = vars(parser.parse_args())
@@ -283,7 +319,9 @@ def main():
     if command == "serve":
         serve()
         return 0
-    if command == "schema":
+    if command == "model-status":
+        result = run("model_status", {})
+    elif command == "schema":
         result = {"ok": True, "defaults": DEFAULTS, "numeric_ranges": NUMBERS}
     elif command == "generate":
         try:

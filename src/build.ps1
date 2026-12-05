@@ -13,7 +13,7 @@ try {
 
     & $compiler /nologo /codepage:65001 /optimize+ /target:exe "/out:$studio\BIRD Audio CLI.exe" /reference:System.dll /reference:System.Core.dll "$PSScriptRoot\Cli.cs" "$PSScriptRoot\Runtime.cs"
     if ($LASTEXITCODE -ne 0) { throw 'CLI compilation failed.' }
-    Copy-Item -LiteralPath 'src-tauri/target/release/bird-audio.exe' -Destination 'Acme Studio.exe' -Force
+    Copy-Item -LiteralPath 'src-tauri/target/release/bird-audio.exe' -Destination 'Game Assets Studio.exe' -Force
 } finally {
     Pop-Location
 }

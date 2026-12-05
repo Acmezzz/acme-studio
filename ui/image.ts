@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { runBatch } from './batch';
+import { prepareAsset, previewAsset, type LoopAxis } from './project_asset';
 import { alignment, lockedSizes, maxArea, maxSide, megapixel, minArea } from './image-size';
 import { imageDragType, resultLibrary, showLibrary, type LibraryItem } from './library';
 import { encodeImage } from './image-source';
@@ -447,6 +448,7 @@ function showPreview(item: Preview | undefined) {
     message(el('image-result-status'), '');
     return;
   }
+  output.crossOrigin = 'anonymous';
   output.src = convertFileSrc(item.path);
   output.classList.toggle('pixelated', Boolean(item.pixelated));
   output.hidden = false;
@@ -700,9 +702,51 @@ const save = el<HTMLButtonElement>('png-save');
 showFolder.addEventListener('click', () => {
   invoke('show_export', { path: exportedPath }).catch(error => message(el('image-result-status'), String(error), true));
 });
+const assetPreset = el<HTMLSelectElement>('png-preset');
+const assetProject = el<HTMLInputElement>('png-project');
+const loopAxis = el<HTMLSelectElement>('png-loop');
+const overlap = el<HTMLInputElement>('png-overlap');
+const trim = el<HTMLInputElement>('png-trim');
+const replaceAsset = el<HTMLInputElement>('png-replace');
+const assetPreview = el<HTMLCanvasElement>('png-preview');
+const cropFields = ['left', 'top', 'right', 'bottom'] as const;
+const cropInputs = cropFields.map(key => el<HTMLInputElement>('png-' + key));
+assetProject.value = localStorage.getItem('png-project') ?? '';
+
+function renderProjectAsset() {
+  const project = assetPreset.value !== 'original';
+  const prop = assetPreset.value === 'prop';
+  el('png-project-options').hidden = !project;
+  el('png-original-options').hidden = project;
+  el('png-trim-row').hidden = !prop;
+  el('png-loop-row').hidden = prop;
+  const resultInfo = el('png-preview-info');
+  el('png-project-help').textContent = prop
+    ? '使用脚底中央为锚点。源图需要已有透明背景。'
+    : '使用图片中心为锚点。循环时预览两张相接的效果。';
+  if (!project || !output.complete || !output.naturalWidth) return;
+  const crop = { left: 0, top: 0, right: 0, bottom: 0 };
+  cropFields.forEach((key, index) => { crop[key] = Math.max(0, Math.floor(Number(cropInputs[index].value) || 0)); });
+  const axis = (prop ? '' : loopAxis.value) as LoopAxis;
+  try {
+    const image = prepareAsset(output, crop, prop && trim.checked, axis, Number(overlap.value) || 1);
+    previewAsset(assetPreview, image, axis);
+    resultInfo.textContent = image.width + ' × ' + image.height + (axis ? ' · 亮线标出拼缝' : prop ? ' · 亮线标出脚底锚点' : '');
+    return { image, axis, crop };
+  } catch (error) {
+    assetPreview.width = assetPreview.height = 1;
+    resultInfo.textContent = String(error);
+  }
+}
+el('png-export').addEventListener('input', event => {
+  if (event.target === assetPreset || event.target === loopAxis || event.target === overlap ||
+      event.target === trim || cropInputs.includes(event.target as HTMLInputElement)) renderProjectAsset();
+});
+output.addEventListener('load', () => { if (exportDialog.open) renderProjectAsset(); });
 exportButton.addEventListener('click', () => {
   message(el('png-error'), '');
   exportDialog.showModal();
+  renderProjectAsset();
   name.select();
 });
 el('png-close').addEventListener('click', () => exportDialog.close());
@@ -712,8 +756,20 @@ el<HTMLFormElement>('png-export').addEventListener('submit', async event => {
   save.disabled = true;
   try {
     const destination = folder.value.trim();
-    const path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value, folder: destination || null });
-    localStorage.setItem('png-export-folder', destination);
+    let path: string;
+    if (assetPreset.value === 'original') {
+      path = await invoke<string>('export', { kind: 'png', id: preview.id, name: name.value, folder: destination || null });
+      localStorage.setItem('png-export-folder', destination);
+    } else {
+      const asset = renderProjectAsset();
+      if (!asset) throw new Error('请先确认裁切预览。');
+      path = await invoke<string>('export_project_asset', {
+        req: { project: assetProject.value.trim(), name: name.value, replace: replaceAsset.checked,
+        image: asset.image.toDataURL('image/png').split(',')[1], preset: assetPreset.value,
+        sourceId: preview.id, axis: asset.axis, crop: asset.crop, overlap: Number(overlap.value) || 1 },
+      });
+      localStorage.setItem('png-project', assetProject.value.trim());
+    }
     exportedPath = path;
     showFolder.hidden = false;
     exportDialog.close();

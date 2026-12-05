@@ -34,6 +34,10 @@ _process = None
 _url = ""
 
 
+def is_running():
+    return _process is not None and _process.poll() is None
+
+
 def stop():
     global _process
     if _process is not None:

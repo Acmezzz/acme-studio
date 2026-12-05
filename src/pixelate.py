@@ -16,6 +16,10 @@ CHECKPOINT = Path(__file__).resolve().parents[2] / "Models/pixel4x.pt"
 _model = None
 
 
+def is_loaded():
+    return _model is not None and next(_model.parameters()).is_cuda
+
+
 def release_gpu():
     if _model is not None and next(_model.parameters()).is_cuda:
         _model.cpu()

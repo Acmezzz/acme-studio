@@ -3,6 +3,7 @@
 mod engine_job;
 mod mcp;
 
+use base64::Engine as _;
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -126,6 +127,27 @@ impl Studio {
             }
         }
     }
+}
+
+#[tauri::command]
+async fn engine_status(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let studio = app.state::<Studio>();
+        let Ok(mut engine) = studio.engine.try_lock() else { return Ok("busy".into()); };
+        let result = if let Some(current) = engine.as_mut() {
+            current.request("model_status", json!({}), |_| {})?
+        } else {
+            // A short probe observes the OS lock without starting a resident worker.
+            let output = Command::new(studio.root.join(".venv/Scripts/python.exe"))
+                .args(["-X", "utf8"])
+                .arg(studio.root.join("src/engine.py"))
+                .arg("model-status")
+                .creation_flags(0x0800_0000)
+                .output().map_err(|e| e.to_string())?;
+            serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?
+        };
+        Ok(result["model"].as_str().unwrap_or("unknown").to_string())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -386,6 +408,75 @@ fn export(state: State<'_, Studio>, kind: String, id: String, name: String, fold
     export_media(&preview, &folder, &name, &format!(".{kind}"))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectAssetRequest {
+    project: PathBuf,
+    name: String,
+    replace: bool,
+    image: String,
+    preset: String,
+    source_id: String,
+    axis: String,
+    crop: Value,
+    overlap: u32,
+}
+
+#[tauri::command]
+async fn export_project_asset(req: ProjectAssetRequest) -> Result<PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(move || write_project_asset(req)).await.map_err(|e| e.to_string())?
+}
+
+fn write_project_asset(req: ProjectAssetRequest) -> Result<PathBuf, String> {
+    if !req.project.is_absolute() || !req.project.join("editor/editor_manifest.json").is_file() {
+        return Err("请选择包含编辑器清单的游戏项目文件夹。".into());
+    }
+    let file_name = output_name(&req.name, ".png")?;
+    let stem = file_name[..file_name.len() - 4].to_lowercase();
+    let id = format!("studio-{stem}");
+    let anchor = match req.preset.as_str() {
+        "background" => "center",
+        "prop" => "bottom_center",
+        _ => return Err("请选择项目素材用途。".into()),
+    };
+    let folder = req.project.join("assets/images/studio");
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join(&file_name);
+    let sidecar = path.with_extension("asset.json");
+    if path.exists() && (!req.replace || !sidecar.is_file()) {
+        return Err("项目已有同名图片。可替换从工作室导入的同名素材，或填写新的文件名。".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(req.image).map_err(|e| e.to_string())?;
+    let png = png::Decoder::new(io::Cursor::new(&bytes)).read_info().map_err(|e| e.to_string())?;
+    let info = png.info();
+    let previous: Value = match fs::read(&sidecar) {
+        Ok(data) => serde_json::from_slice(&data).map_err(|e| e.to_string())?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
+        Err(error) => return Err(error.to_string()),
+    };
+    let dims = json!([info.width, info.height]);
+    let metadata = json!({
+        "id": previous["id"].as_str().unwrap_or(&id),
+        "name": previous["name"].as_str().unwrap_or(&file_name[..file_name.len() - 4]),
+        "anchor": previous["anchor"].as_str().unwrap_or(anchor),
+        "editorSize": previous.get("editorSize").unwrap_or(&dims),
+        "imageSize": dims, "sourceId": req.source_id, "crop": req.crop, "loopAxis": req.axis,
+        "overlap": if req.axis == "x" { req.overlap.min(info.width / 2) }
+                   else if req.axis == "y" { req.overlap.min(info.height / 2) } else { 0 },
+    });
+    let mut image = tempfile::NamedTempFile::new_in(&folder).map_err(|e| e.to_string())?;
+    image.write_all(&bytes).map_err(|e| e.to_string())?;
+    let mut record = tempfile::NamedTempFile::new_in(&folder).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut record, &metadata).map_err(|e| e.to_string())?;
+    record.persist(sidecar).map_err(|e| e.to_string())?;
+    if req.replace && !previous.is_null() {
+        image.persist(&path).map_err(|e| e.to_string())?;
+    } else {
+        image.persist_noclobber(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(path)
+}
+
 #[tauri::command]
 fn show_export(path: PathBuf) -> Result<(), String> {
     let folder = path.parent().filter(|p| path.is_file() && p.is_dir())
@@ -426,7 +517,7 @@ fn main() {
             app.manage(Studio::new(exe.parent().unwrap().to_owned()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, show_export, generate_image, cancel_generation, release_engine, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, export, export_project_asset, show_export, generate_image, cancel_generation, release_engine, engine_status, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

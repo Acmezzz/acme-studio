@@ -1,6 +1,6 @@
 # Acme Studio
 
-Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文生图、版式生图和 4× 像素化。搭好下面的环境后，双击 **Acme Studio.exe** 使用桌面界面。WAV 和 PNG 默认导出到 `Outputs`。PNG 可填写项目资产的绝对路径，工作台会记住该目录。导出后可查看完整路径或打开所在文件夹。
+Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文生图、版式生图和 4× 像素化。搭好下面的环境后，双击 **Game Assets Studio.exe** 使用桌面界面。WAV 和 PNG 默认导出到 `Outputs`。PNG 可填写项目资产的绝对路径，工作台会记住该目录。导出后可查看完整路径或打开所在文件夹。
 
 图像页使用本地 MOSS-Image。选择画幅后，修改宽或高会按比例联动并对齐模型尺寸。选「自定义」可以独立设置宽高（16 像素的倍数）。文生图和版式的输出统一限制在 0.25–2 M 像素，1 M 按 1024 × 1024 计算。文生图和版式可打开「提示词增强」。点击生成时，工作台会先用本地 Comfy 模板增强正向提示词，再自动生成图像，表单保留原文。版式可以拖动文字框和物体框，拖右下角缩放。点选画布上的框或用下拉菜单切换，下方只显示当前框的设置。换画幅时，每个框保留相对位置和大小。版式框用于约束元素的位置与范围，每次生成一张合成 PNG。文生图和版式的 CFG 都是 3.0。
 
@@ -26,13 +26,13 @@ Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文�
 
 ### MCP
 
-在支持本地 stdio 的 MCP 客户端里，把命令设为本机 **Acme Studio.exe** 的绝对路径，参数设为 `--mcp`。例如，使用 JSON 配置的客户端可以写：
+在支持本地 stdio 的 MCP 客户端里，把命令设为本机 **Game Assets Studio.exe** 的绝对路径，参数设为 `--mcp`。例如，使用 JSON 配置的客户端可以写：
 
 ```json
 {
   "mcpServers": {
     "acme-studio": {
-      "command": "C:\\Tools\\Acme Studio\\Acme Studio.exe",
+      "command": "C:\\Tools\\Acme Studio\\Game Assets Studio.exe",
       "args": ["--mcp"]
     }
   }
@@ -42,7 +42,7 @@ Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文�
 在 Windows 上也可以用 Codex CLI 注册。把下方路径替换为实际的 EXE 路径，然后用 `codex mcp get acme-studio` 确认配置。
 
 ```powershell
-codex mcp add acme-studio -- "C:\Tools\Acme Studio\Acme Studio.exe" --mcp
+codex mcp add acme-studio -- "C:\Tools\Acme Studio\Game Assets Studio.exe" --mcp
 ```
 
 | 工具 | 用途 |

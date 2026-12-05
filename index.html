@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Acme Studio</title>
+    <title>ACME studio</title>
   </head>
   <body>
     <header class="topbar">
       <div class="frame toolbar">
-        <div class="brand">Acme <span>Studio</span></div>
+        <div class="brand">ACME <span>studio</span></div>
         <nav class="workspace-nav" aria-label="工作区">
           <button type="button" data-workspace="sound" aria-pressed="true">音效</button>
           <button type="button" data-workspace="image" aria-pressed="false">图像</button>
@@ -235,8 +235,39 @@
     <dialog id="image-export-dialog" aria-labelledby="png-heading">
       <form id="png-export">
         <h2 id="png-heading">导出 PNG</h2>
-        <label for="png-folder">导出到文件夹</label>
-        <input id="png-folder" autocomplete="off" placeholder="粘贴完整路径，留空则保存到 Outputs">
+        <label for="png-preset">用途</label>
+        <select id="png-preset">
+          <option value="original">原始成品</option>
+          <option value="background">项目远景</option>
+          <option value="prop">项目透明道具</option>
+        </select>
+        <div id="png-project-options" hidden>
+          <div class="asset-controls">
+          <label for="png-project">游戏项目文件夹</label>
+          <input id="png-project" autocomplete="off" placeholder="包含 editor/editor_manifest.json 的目录">
+          <p class="status" id="png-project-help"></p>
+          <div class="asset-crop" aria-label="裁切边距（像素）">
+            <label>左 <input id="png-left" type="number" min="0" value="0"></label>
+            <label>上 <input id="png-top" type="number" min="0" value="0"></label>
+            <label>右 <input id="png-right" type="number" min="0" value="0"></label>
+            <label>下 <input id="png-bottom" type="number" min="0" value="0"></label>
+          </div>
+          <label id="png-trim-row"><input id="png-trim" type="checkbox" checked> 裁掉外圈完全透明的像素</label>
+          <div class="asset-crop" id="png-loop-row">
+            <label>循环方向 <select id="png-loop"><option value="">不循环</option><option value="x">横向</option><option value="y">纵向</option></select></label>
+            <label>边缘融合（像素） <input id="png-overlap" type="number" min="1" max="256" value="32"></label>
+          </div>
+          <label id="png-replace-row"><input id="png-replace" type="checkbox"> 替换同名项目素材，沿用已有尺寸和锚点</label>
+          </div>
+          <div class="asset-preview-panel">
+            <div class="asset-preview"><canvas id="png-preview" aria-label="裁切和拼接预览"></canvas></div>
+            <p class="status" id="png-preview-info" role="status"></p>
+          </div>
+        </div>
+        <div id="png-original-options">
+          <label for="png-folder">导出到文件夹</label>
+          <input id="png-folder" autocomplete="off" placeholder="粘贴完整路径，留空则保存到 Outputs">
+        </div>
         <label for="png-name">文件名</label>
         <div class="unit"><input id="png-name" required autofocus maxlength="200" autocomplete="off"><span>.png</span></div>
         <p id="png-error" class="status error" role="alert"></p>

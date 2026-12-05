@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Acme Studio",
+  "productName": "Game Assets Studio",
   "version": "0.1.0",
   "identifier": "game.bird.audio",
   "build": { "frontendDist": "../dist" },
   "app": {
-    "windows": [{ "title": "Acme Studio", "width": 1120, "height": 840, "minWidth": 560, "minHeight": 600, "theme": "Dark", "dragDropEnabled": false }],
+    "windows": [{ "title": "ACME studio", "width": 1120, "height": 840, "minWidth": 560, "minHeight": 600, "theme": "Dark", "dragDropEnabled": false }],
     "security": {
       "csp": "default-src 'self'; style-src 'self'; connect-src 'self' ipc: http://ipc.localhost; media-src asset: http://asset.localhost; img-src 'self' asset: http://asset.localhost blob:",
       "assetProtocol": { "enable": true }
