@@ -42,7 +42,7 @@ def key_background(image, background, tolerance):
 
 def upscale(data, report):
     factor = data.get("scale", 4)
-    creativity = data.get("creativity", 2)
+    creativity = data.get("creativity", 4)
     tolerance = data.get("tolerance", 24)
     if factor not in (2, 4) or type(factor) is not int:
         raise ValueError("放大倍率必须是 2× 或 4×。")

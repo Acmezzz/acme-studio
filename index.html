@@ -13,10 +13,12 @@
           <button type="button" data-workspace="sound" aria-pressed="true">音效</button>
           <button type="button" data-workspace="image" aria-pressed="false">图像</button>
         </nav>
-        <button type="button" id="release-engine" title="释放模型占用，让其他会话使用显卡">释放显存</button>
+        <div class="engine-controls">
+          <span id="engine-status" class="status engine-status" role="status"></span>
+          <button type="button" id="release-engine" title="释放模型占用，让其他会话使用显卡">释放显存</button>
+        </div>
       </div>
     </header>
-    <p class="frame status engine-status" id="engine-status" role="status"></p>
     <div class="frame studio-shell">
       <aside class="card library-sidebar" aria-labelledby="library-title">
         <div class="section-heading"><h2 id="library-title">成品列表</h2><span class="format" id="library-count"></span></div>
@@ -27,13 +29,8 @@
       </aside>
       <div class="studio-content">
     <main id="sound-workspace">
-      <div class="intro">
-        <h1>音效工作台</h1>
-        <p>为游戏制作短音效与环境声。</p>
-      </div>
-
+      <h1 class="workspace-title">音效工作台</h1>
       <form id="generate" class="card">
-        <div class="section-heading"><h2>生成音效</h2></div>
         <label for="prompt">声音描述</label>
         <textarea id="prompt" rows="3" aria-describedby="prompt-hint" spellcheck="false" required placeholder="One crisp wooden latch click as a door shuts, close mic, dry and short."></textarea>
         <p id="prompt-hint" class="hint">中英文均可。工作台建议先描述声源和动作，再按需要补充节奏、距离或尾音。</p>
@@ -43,18 +40,22 @@
           <button type="button" data-example="impact">木箱撞击</button>
           <button type="button" data-example="rain">窗外细雨</button>
         </div>
-        <div class="negative-field">
-          <label for="negative-prompt">负面提示词 <small>可选</small></label>
-          <input id="negative-prompt" type="text" spellcheck="false" placeholder="例如：背景音乐、人声、风噪">
+        <div class="form-fields sound-fields">
+          <div><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
+          <div><label for="sound-count">数量 <small>1–16</small></label><input id="sound-count" type="number" min="1" max="16" step="1" value="1" required></div>
         </div>
-        <div class="form-footer">
-          <div class="field"><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
-          <div class="field"><label for="steps">采样步数 <small>50–150</small></label><input id="steps" type="number" min="50" max="150" step="1" value="100" required></div>
-          <div class="field count-field"><label for="sound-count">数量 <small>1–16</small></label><input id="sound-count" type="number" min="1" max="16" step="1" value="1" required></div>
+        <details class="settings-disclosure">
+          <summary>高级设置<span>采样步数 · 负面提示词</span></summary>
+          <div class="advanced-settings">
+            <div><label for="steps">采样步数 <small>50–150</small></label><input id="steps" type="number" min="50" max="150" step="1" value="100" required></div>
+            <div><label for="negative-prompt">负面提示词 <small>可选</small></label><input id="negative-prompt" type="text" spellcheck="false" placeholder="例如：背景音乐、人声、风噪"></div>
+          </div>
+        </details>
+        <div class="form-actions">
+          <p id="status" class="status" role="status"></p>
           <button id="sound-cancel" type="button" hidden>取消</button>
-          <button id="run" class="primary" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 15v6m-3-3h6"/></svg><span>生成音效</span></button>
+          <button id="run" class="primary" type="submit"><span>生成音效</span></button>
         </div>
-        <p id="status" class="status" role="status"></p>
       </form>
 
       <section class="card preview" aria-labelledby="preview-heading">
@@ -75,25 +76,28 @@
     </main>
 
     <main id="image-workspace" hidden>
-      <div class="intro"><h1>图像工作台</h1></div>
+      <div class="workspace-heading">
+        <h1 class="workspace-title">图像工作台</h1>
+        <nav class="image-modes" aria-label="图像模式">
+          <button type="button" data-mode="text" aria-pressed="true">文生图</button>
+          <button type="button" data-mode="layout" aria-pressed="false">版式生图</button>
+          <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
+          <button type="button" data-mode="upscale" aria-pressed="false">AI 放大</button>
+        </nav>
+      </div>
       <nav class="image-pane-nav" aria-label="图像工作区">
-        <button type="button" data-image-pane="settings" aria-pressed="true">生成设置</button>
+        <button type="button" data-image-pane="settings" aria-pressed="true">设置</button>
         <button type="button" data-image-pane="preview" aria-pressed="false">成品预览</button>
       </nav>
       <div class="image-workbench" id="image-workbench" data-pane="settings">
         <form id="image-form" class="card">
-          <div class="image-modes" role="group" aria-label="图像模式">
-            <button type="button" data-mode="text" aria-pressed="true">文生图</button>
-            <button type="button" data-mode="layout" aria-pressed="false">版式</button>
-            <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
-            <button type="button" data-mode="upscale" aria-pressed="false">AI 放大</button>
-          </div>
           <div id="image-source-field" class="negative-field" hidden>
-            <label for="image-source">原图</label>
+            <h2 class="input-heading">原图</h2>
             <div class="source-drop" id="image-source-drop">
               <button id="pick-source" type="button">添加图片</button>
+              <button id="use-current-source" type="button" disabled>使用所选成品</button>
               <input id="image-source" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-              <p class="hint" id="source-hint">可拖入左侧成品</p>
+              <p class="hint">在设置页点选成品，或拖到这里。</p>
             </div>
             <ul id="source-list" aria-label="已选图像"></ul>
           </div>
@@ -107,7 +111,7 @@
                 <select id="upscale-factor"><option value="2">2×</option><option value="4" selected>4×</option></select>
               </label>
               <label class="field" for="upscale-creativity" title="数值越高，模型对原图细节的改动越大。">细节重绘 <small>0–8</small>
-                <input id="upscale-creativity" type="number" min="0" max="8" step="1" value="2" required>
+                <input id="upscale-creativity" type="number" min="0" max="8" step="1" value="4" required>
               </label>
             </div>
             <label class="image-slg"><input id="upscale-key" type="checkbox"> 放大后将纯色背景转透明</label>
@@ -117,15 +121,8 @@
             </label>
           </fieldset>
           <fieldset id="image-generation-settings" class="plain-fields">
-            <div class="prompt-heading">
-              <label for="image-prompt">正向提示词</label>
-              <label class="image-slg prompt-enhance" title="默认关闭。打开后，模型会先改写正向提示词再生图。"><input id="enhance-prompt" type="checkbox" role="switch"> 提示词增强</label>
-            </div>
+            <label for="image-prompt">正向提示词</label>
             <textarea id="image-prompt" required rows="4" placeholder="描述主体、构图、光线和风格。"></textarea>
-            <div class="negative-field">
-              <label for="image-negative">负向提示词</label>
-              <textarea id="image-negative" rows="2" spellcheck="false">worst quality, bad anatomy, watermark, jpeg artifact</textarea>
-            </div>
             <div class="image-settings">
               <div>
                 <label for="image-ratio">画幅比例</label>
@@ -151,6 +148,12 @@
               </div>
             </div>
             <p id="image-size-hint" class="hint">画幅已锁定，修改宽或高会联动。</p>
+            <div class="image-generation-options">
+              <div class="field"><label for="image-count">数量 <small>1–16</small></label>
+                <input id="image-count" type="number" min="1" max="16" step="1" value="1" required>
+              </div>
+              <label class="image-slg" title="调整 MOSS-Image 生成前半段的采样方式，可能改变画面结构。"><input id="image-slg" type="checkbox" role="switch" checked> 跳层引导（SLG）</label>
+            </div>
             <fieldset id="layout-editor" class="negative-field" disabled hidden>
               <legend>版式框</legend>
               <div id="layout-board" role="img" aria-label="版式框位置预览"></div>
@@ -163,26 +166,32 @@
               <select id="layout-selection" aria-label="选择版式框" hidden></select>
               <div id="layout-items"></div>
             </fieldset>
+            <details id="image-advanced" class="settings-disclosure">
+              <summary>高级设置<span>采样 · 种子 · 提示词</span></summary>
+              <div class="advanced-settings">
+                <div class="form-fields">
+                  <div>
+                    <label for="image-steps">采样步数</label>
+                    <input id="image-steps" type="number" min="1" max="10000" value="25" required>
+                  </div>
+                  <div>
+                    <label for="image-seed">固定种子 <small>可选</small></label>
+                    <input id="image-seed" type="number" min="0" max="4294967295" step="1" placeholder="自动随机">
+                  </div>
+                </div>
+                <div>
+                  <label for="image-negative">负向提示词</label>
+                  <textarea id="image-negative" rows="2" spellcheck="false">worst quality, bad anatomy, watermark, jpeg artifact</textarea>
+                </div>
+                <label class="image-slg" title="默认关闭。打开后，模型会先改写正向提示词再生图。"><input id="enhance-prompt" type="checkbox" role="switch"> 提示词增强</label>
+              </div>
+            </details>
           </fieldset>
-          <div class="form-footer image-footer">
-            <fieldset id="image-sampling" class="plain-fields image-sampling">
-              <div class="field">
-                <label for="image-steps">迭代次数</label>
-                <input id="image-steps" type="number" min="1" max="10000" value="25" required>
-              </div>
-              <div class="field count-field">
-                <label for="image-count">数量 <small>1–16</small></label>
-                <input id="image-count" type="number" min="1" max="16" step="1" value="1" required>
-              </div>
-              <label class="image-slg" title="调整 MOSS-Image 生成前半段的采样方式，可能改变画面结构。"><input id="image-slg" type="checkbox" role="switch" checked> 跳层引导（SLG）</label>
-              <label class="field" for="image-seed">固定种子 <small>可选</small>
-                <input id="image-seed" type="number" min="0" max="4294967295" step="1" placeholder="自动随机">
-              </label>
-            </fieldset>
+          <div class="form-actions image-actions">
+            <p id="image-status" class="status" role="status"></p>
             <button id="image-cancel" type="button" hidden>取消</button>
             <button id="image-run" class="primary" type="submit">生成图像</button>
           </div>
-          <p id="image-status" class="status" role="status"></p>
         </form>
         <section class="card image-result" aria-labelledby="image-result-heading">
           <div class="section-heading">
@@ -192,15 +201,20 @@
             <p id="image-empty">生成图像，或从左侧选取成品。</p>
             <img id="image-output" alt="成品预览" title="双击查看大图" hidden>
           </div>
-          <div class="preview-footer">
+          <div class="preview-footer image-preview-actions" id="image-preview-actions" hidden>
             <button id="open-viewer" type="button" disabled>查看大图</button>
-            <button id="tile-preview" type="button" disabled>检查拼接</button>
-            <button id="reuse-prompts" type="button" disabled>复用提示词</button>
-            <button id="reuse-recipe" type="button" disabled>复用整套设置</button>
-            <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
             <button id="upscale-from-result" type="button" disabled>AI 放大</button>
             <button class="primary" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
+          <details class="result-tools" id="image-result-tools" hidden>
+            <summary>更多操作</summary>
+            <div class="result-tool-list">
+              <button id="tile-preview" type="button" disabled>检查拼接</button>
+              <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
+              <button id="reuse-prompts" type="button" disabled>复用提示词</button>
+              <button id="reuse-recipe" type="button" disabled>复用整套设置</button>
+            </div>
+          </details>
           <button id="show-png-folder" type="button" hidden>打开导出文件夹</button>
           <p id="image-result-status" class="status" role="status"></p>
         </section>
@@ -252,33 +266,43 @@
     <dialog id="image-export-dialog" aria-labelledby="png-heading">
       <form id="png-export">
         <h2 id="png-heading">导出 PNG</h2>
-        <label for="png-preset">用途</label>
-        <select id="png-preset">
-          <option value="original">原始成品</option>
-          <option value="background">项目远景</option>
-          <option value="prop">项目透明道具</option>
-        </select>
+        <div class="form-fields export-fields">
+          <div>
+            <label for="png-preset">导出用途</label>
+            <select id="png-preset">
+              <option value="original">原始成品</option>
+              <option value="background">项目远景</option>
+              <option value="prop">项目透明道具</option>
+            </select>
+          </div>
+          <div><label for="png-name">文件名</label>
+            <div class="unit"><input id="png-name" required autofocus maxlength="200" autocomplete="off"><span>.png</span></div>
+          </div>
+        </div>
         <div id="png-project-options" hidden>
           <div class="asset-controls">
-          <label for="png-project">游戏项目文件夹</label>
-          <input id="png-project" autocomplete="off" placeholder="包含 editor/editor_manifest.json 的目录">
-          <p class="status" id="png-project-help"></p>
-          <div class="asset-crop" aria-label="裁切边距（像素）">
-            <label>左 <input id="png-left" type="number" min="0" value="0"></label>
-            <label>上 <input id="png-top" type="number" min="0" value="0"></label>
-            <label>右 <input id="png-right" type="number" min="0" value="0"></label>
-            <label>下 <input id="png-bottom" type="number" min="0" value="0"></label>
-          </div>
-          <label id="png-trim-row"><input id="png-trim" type="checkbox" checked> 裁掉外圈完全透明的像素</label>
-          <div class="asset-crop" id="png-grid-row">
-            <label>素材列数 <input id="png-columns" type="number" min="1" max="8" value="1"></label>
-            <label>素材行数 <input id="png-rows" type="number" min="1" max="8" value="1"></label>
-          </div>
-          <div class="asset-crop" id="png-loop-row">
-            <label>循环方向 <select id="png-loop"><option value="">不循环</option><option value="x">横向</option><option value="y">纵向</option></select></label>
-            <label>边缘融合（像素） <input id="png-overlap" type="number" min="1" max="256" value="32"></label>
-          </div>
-          <label id="png-replace-row"><input id="png-replace" type="checkbox"> 替换同名项目素材，沿用已有尺寸和锚点</label>
+            <label for="png-project">游戏项目文件夹</label>
+            <input id="png-project" autocomplete="off" placeholder="例如 D:\Game\MyGame">
+            <p class="status" id="png-project-help"></p>
+            <label id="png-trim-row"><input id="png-trim" type="checkbox" checked> 裁掉外圈完全透明的像素</label>
+            <div class="asset-crop" id="png-grid-row">
+              <label>素材列数 <input id="png-columns" type="number" min="1" max="8" value="1"></label>
+              <label>素材行数 <input id="png-rows" type="number" min="1" max="8" value="1"></label>
+            </div>
+            <div class="asset-crop" id="png-loop-row">
+              <label>循环方向 <select id="png-loop"><option value="">不循环</option><option value="x">横向</option><option value="y">纵向</option></select></label>
+              <label id="png-overlap-row" hidden>边缘融合（像素） <input id="png-overlap" type="number" min="1" max="256" value="32"></label>
+            </div>
+            <details class="settings-disclosure">
+              <summary>裁切边距<span>像素</span></summary>
+              <div class="asset-crop">
+                <label>左 <input id="png-left" type="number" min="0" value="0"></label>
+                <label>上 <input id="png-top" type="number" min="0" value="0"></label>
+                <label>右 <input id="png-right" type="number" min="0" value="0"></label>
+                <label>下 <input id="png-bottom" type="number" min="0" value="0"></label>
+              </div>
+            </details>
+            <label id="png-replace-row"><input id="png-replace" type="checkbox"> 替换同名项目素材，沿用已有尺寸和锚点</label>
           </div>
           <div class="asset-preview-panel">
             <div class="asset-preview"><canvas id="png-preview" aria-label="裁切和拼接预览"></canvas></div>
@@ -289,8 +313,6 @@
           <label for="png-folder">导出到文件夹</label>
           <input id="png-folder" autocomplete="off" placeholder="粘贴完整路径，留空则保存到 Outputs">
         </div>
-        <label for="png-name">文件名</label>
-        <div class="unit"><input id="png-name" required autofocus maxlength="200" autocomplete="off"><span>.png</span></div>
         <p id="png-error" class="status error" role="alert"></p>
         <div class="dialog-actions"><button id="png-close" type="button">取消</button><button id="png-save" class="primary" type="submit">保存</button></div>
       </form>

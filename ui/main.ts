@@ -17,6 +17,10 @@ const cancel = el<HTMLButtonElement>('sound-cancel');
 const run = el<HTMLButtonElement>('run');
 const status = el('status');
 const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button');
+document.addEventListener('invalid', event => {
+  const disclosure = (event.target as HTMLElement).closest<HTMLDetailsElement>('details');
+  if (disclosure) disclosure.open = true;
+}, true);
 const result = el('result');
 const audio = el<HTMLAudioElement>('audio');
 const seek = el<HTMLInputElement>('seek');

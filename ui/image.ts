@@ -32,6 +32,9 @@ const slg = el<HTMLInputElement>('image-slg');
 const seed = el<HTMLInputElement>('image-seed');
 const source = el<HTMLInputElement>('image-source');
 const pickSource = el<HTMLButtonElement>('pick-source');
+const useCurrentSource = el<HTMLButtonElement>('use-current-source');
+const runButton = el<HTMLButtonElement>('image-run');
+const resultTools = el<HTMLDetailsElement>('image-result-tools');
 const sourceList = el<HTMLUListElement>('source-list');
 const ratio = el<HTMLSelectElement>('image-ratio');
 const customRatio = ratio.options[ratio.options.length - 1];
@@ -107,7 +110,11 @@ workspace.forEach(button => button.addEventListener('click', () => {
   const image = next !== 'sound';
   if (el('image-library').hidden === image) showLibrary(image);
   workspace.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  localStorage.setItem('studio-workspace', image ? 'image' : 'sound');
 }));
+if (localStorage.getItem('studio-workspace') === 'image') {
+  document.querySelector<HTMLButtonElement>('[data-workspace="image"]')!.click();
+}
 
 modes.forEach(button => button.addEventListener('click', () => {
   if (busy) return;
@@ -117,15 +124,13 @@ modes.forEach(button => button.addEventListener('click', () => {
   mode = next;
   modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   editor.hidden = editor.disabled = mode !== 'layout';
-  for (const id of ['image-generation-settings', 'image-sampling']) {
-    const fields = el<HTMLFieldSetElement>(id);
-    fields.hidden = fields.disabled = isSourceMode(next);
-  }
+  const generation = el<HTMLFieldSetElement>('image-generation-settings');
+  generation.hidden = generation.disabled = isSourceMode(next);
   el('pixel-options').hidden = next !== 'pixelate';
   const upscale = el<HTMLFieldSetElement>('upscale-options');
   upscale.hidden = upscale.disabled = next !== 'upscale';
   el('image-source-field').hidden = !isSourceMode(next);
-  el('image-run').textContent = next === 'upscale' ? '开始放大' : next === 'pixelate' ? '开始降采样' : '生成图像';
+  runButton.textContent = next === 'upscale' ? '开始放大' : next === 'pixelate' ? '开始像素化' : '生成图像';
   message(status, '');
   selectPane('settings');
   refreshSource();
@@ -146,6 +151,9 @@ modes.forEach(button => button.addEventListener('click', () => {
 }));
 
 pickSource.addEventListener('click', () => source.click());
+useCurrentSource.addEventListener('click', () => {
+  if (preview) setSource(preview);
+});
 source.addEventListener('change', () => {
   const file = source.files?.[0];
   if (file && isSourceMode(mode)) setSource(file);
@@ -165,10 +173,15 @@ function setSource(input?: File | Preview) {
   refreshSource();
 }
 
+function syncSourceActions() {
+  runButton.disabled = busy || (isSourceMode(mode) && !sourceImage);
+  useCurrentSource.disabled = busy || !preview || sourceImage?.input === preview;
+}
+
 function refreshSource() {
   const item = sourceImage;
-  pickSource.textContent = item ? '更换图片' : '添加图片';
-  el('source-hint').textContent = item ? '拖入左侧成品可替换' : '可拖入左侧成品';
+  pickSource.textContent = item ? '更换图片' : '添加本地图像';
+  syncSourceActions();
   sourceList.replaceChildren();
   if (!item) return;
   const row = document.createElement('li');
@@ -439,10 +452,15 @@ boxSelection.addEventListener('change', () => {
 });
 syncSizeControls();
 updateCanvasSize();
+refreshSource();
+underlay.disabled = true;
 
 function showPreview(item: Preview | undefined) {
   preview = item;
-  underlay.disabled = !preview || busy;
+  resultTools.hidden = !item;
+  el('image-preview-actions').hidden = !item;
+  syncSourceActions();
+  underlay.disabled = !item || busy;
   updateBoard();
   syncReuseButton();
   if (!item) {
@@ -478,7 +496,12 @@ function selectPane(pane: string) {
 
 paneButtons.forEach(button => button.addEventListener('click', () => selectPane(button.dataset.imagePane!)));
 el('image-library').addEventListener('click', event => {
-  if ((event.target as HTMLElement).closest('[data-result]')) selectPane('preview');
+  if (!(event.target as HTMLElement).closest('[data-result]')) return;
+  if (isSourceMode(mode) && !busy && imageWorkbench.dataset.pane === 'settings' && preview) {
+    setSource(preview);
+    return;
+  }
+  selectPane('preview');
 });
 
 function setZoom(next: number | 'fit', anchorX = viewerStage.clientWidth / 2, anchorY = viewerStage.clientHeight / 2) {
@@ -547,6 +570,7 @@ const upscaleMode = document.querySelector<HTMLButtonElement>('[data-mode="upsca
 function useResult(item: Preview, next: SourceMode) {
   (next === 'upscale' ? upscaleMode : pixelMode).click();
   setSource(item);
+  resultTools.open = false;
   selectPane('settings');
 }
 
@@ -628,7 +652,10 @@ function setBusy(value: boolean) {
   form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
     'input, textarea, select, button',
   ).forEach(control => { control.disabled = value; });
+  modes.forEach(button => { button.disabled = value; });
   syncTolerance();
+  syncSourceActions();
+  underlay.disabled = value || !preview;
   resultActions.forEach(button => { button.disabled = value || !preview; });
   syncReuseButton();
 }
@@ -649,6 +676,7 @@ async function reuseImageSettings(full: boolean) {
     const target = Array.from(modes).find(button => button.dataset.mode === saved.mode);
     target?.click();
     selectPane('settings');
+    resultTools.open = false;
     prompt.value = saved.positive;
     negative.value = saved.negative;
     if (full) {
@@ -690,6 +718,11 @@ reuseRecipeButton.addEventListener('click', () => reuseImageSettings(true));
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
+  if (mode === 'layout' && !layout.childElementCount) {
+    message(status, '请先添加一个文字框或物体框。', true);
+    editor.querySelector<HTMLButtonElement>('[data-add-box]')?.focus();
+    return;
+  }
   setBusy(true);
   selectPane('settings');
   message(status, '正在准备…');
@@ -716,7 +749,14 @@ form.addEventListener('submit', async event => {
       (progress, seed) => invoke<Preview>('generate_image', {
         data: processing ? data : { ...data, seed }, progress,
       }), library.add, seed.value === '' ? undefined : seed.valueAsNumber);
-    if (complete) selectPane('preview');
+    if (complete) {
+      if (total > 1) message(el('image-result-status'), status.textContent ?? '');
+      selectPane('preview');
+      if (!el('image-workspace').hidden && paneButtons[1].offsetParent) {
+        paneButtons[1].focus();
+        paneButtons[1].scrollIntoView({ block: 'nearest' });
+      }
+    }
   } catch (error) {
     message(status, String(error), true);
   } finally {
@@ -749,6 +789,7 @@ function renderProjectAsset() {
   el('png-trim-row').hidden = !prop;
   el('png-grid-row').hidden = !prop;
   el('png-loop-row').hidden = prop;
+  el('png-overlap-row').hidden = !loopAxis.value;
   const resultInfo = el('png-preview-info');
   el('png-project-help').textContent = prop
     ? '使用脚底中央为锚点。源图需要已有透明背景。'
@@ -780,8 +821,8 @@ el('png-export').addEventListener('input', event => {
 output.addEventListener('load', () => { if (exportDialog.open) renderProjectAsset(); });
 exportButton.addEventListener('click', () => {
   message(el('png-error'), '');
-  exportDialog.showModal();
   renderProjectAsset();
+  exportDialog.showModal();
   name.select();
 });
 el('png-close').addEventListener('click', () => exportDialog.close());

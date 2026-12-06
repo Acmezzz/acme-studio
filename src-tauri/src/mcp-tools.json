@@ -225,7 +225,7 @@
         "id": { "type": "string" },
         "path": { "type": "string" },
         "scale": { "type": "integer", "enum": [2, 4], "default": 4 },
-        "creativity": { "type": "integer", "minimum": 0, "maximum": 8, "default": 2 },
+        "creativity": { "type": "integer", "minimum": 0, "maximum": 8, "default": 4 },
         "remove_background": { "type": "boolean", "default": false },
         "tolerance": { "type": "integer", "minimum": 0, "maximum": 100, "default": 24 }
       }
