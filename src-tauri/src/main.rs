@@ -314,20 +314,24 @@ async fn generate_image(app: AppHandle, data: Value, progress: Channel<String>) 
 fn save_image(studio: &Studio, mut data: Value, local_paths: bool, progress: impl FnMut(String)) -> Result<Value, String> {
         let entry = new_entry(&studio.root, "png")?;
         let path = media_path(entry.path(), "png");
-        let pixelate = data["mode"] == "pixelate";
-        let title = if pixelate { data["title"].as_str().unwrap_or("4× 像素化") }
+        let (action, fallback_title) = match data["mode"].as_str() {
+            Some("pixelate") => ("pixelate", "4× 像素化"),
+            Some("upscale") => ("upscale", "Kandinsky 放大"),
+            _ => ("image_generate", "图像"),
+        };
+        let source_tool = action != "image_generate";
+        let title = if source_tool { data["title"].as_str().unwrap_or(fallback_title) }
                     else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
         inputs.insert("out".into(), json!(path));
         if !local_paths {
             inputs.remove("source_path");
         }
-        if pixelate {
+        if source_tool {
             if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
                 inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
             }
         }
-        let action = if pixelate { "pixelate" } else { "image_generate" };
         let reply = studio.request(action, data, progress)?;
         record_entry(entry, "png", &title, reply)
 }

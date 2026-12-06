@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,6 +170,32 @@ def generate(data, report, waveform=False):
     return {"results": results}
 
 
+def upscale_image(data, report):
+    from image_engine import RUNTIME
+
+    python = RUNTIME / "python/python.exe"
+    if not python.is_file():
+        raise FileNotFoundError("找不到内置图像引擎。请保留 Image Runtime 文件夹。")
+    with subprocess.Popen(
+        [str(python), "-X", "utf8", str(ROOT / "src/upscale.py")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        env={**os.environ, "HF_HUB_OFFLINE": "1"},
+    ) as child:
+        child.stdin.write(encode(data) + "\n")
+        child.stdin.close()
+        for line in child.stdout:
+            reply = json.loads(line)
+            if "progress" in reply:
+                report(reply["progress"])
+            elif reply["ok"]:
+                del reply["ok"]
+                return reply
+            else:
+                raise RuntimeError(reply["error"])
+        raise RuntimeError("Kandinsky 图像引擎意外退出。")
+
+
 def dispatch(action, data, report):
     global _model
     if action == "model_status":
@@ -177,9 +204,9 @@ def dispatch(action, data, report):
         from layout_preview import preview_layout
 
         return preview_layout(data)
-    if action in ("image_generate", "generate", "studio_generate") and "pixelate" in sys.modules:
+    if action in ("image_generate", "generate", "studio_generate", "upscale") and "pixelate" in sys.modules:
         sys.modules["pixelate"].release_gpu()
-    if action in ("image_generate", "pixelate"):
+    if action in ("image_generate", "pixelate", "upscale"):
         if _model is not None:
             import gc
             import torch
@@ -187,10 +214,13 @@ def dispatch(action, data, report):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
-        if action == "pixelate":
+        if action in ("pixelate", "upscale"):
             from image_engine import stop
             stop()
+        if action == "pixelate":
             from pixelate import generate as process_image
+        elif action == "upscale":
+            process_image = upscale_image
         else:
             from image_engine import generate as process_image
         result = process_image(data, report)
@@ -276,15 +306,19 @@ def model_status():
 
 
 def serve():
+    global _gpu_lease
     wire = sys.stdout
     print(encode({"pid": os.getpid()}), flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
             action = req["action"]
-            if action in ("generate", "studio_generate", "image_generate", "pixelate"):
+            if action in ("generate", "studio_generate", "image_generate", "pixelate", "upscale"):
                 claim_gpu()
             result = run(action, req["data"], lambda progress: print(encode({"progress": progress}), file=wire, flush=True))
+            if action == "upscale" and model_status() == "reserved":
+                _gpu_lease.close()
+                _gpu_lease = None
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             result = {"ok": False, "error": str(exc)}
         print(encode(result), flush=True)

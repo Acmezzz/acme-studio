@@ -106,6 +106,15 @@ fn call(studio: &Studio, tool: &str, mut args: Value, cancelled: &AtomicBool, mu
                 "clarity": args["clarity"].as_bool().unwrap_or(true),
                 "restore_size": args["restore_size"].as_bool().unwrap_or(true) }), true, progress)?
         }
+        "upscale_image" => {
+            let source = local_source(studio, &args, "png")?;
+            let scale = number(&args, "scale", 4, 2, 4)?;
+            let title = format!("{scale}× 放大 · {}", source.file_name().unwrap_or_default().to_string_lossy());
+            save_image(studio, json!({ "mode": "upscale", "source_path": source, "title": title,
+                "scale": scale, "creativity": number(&args, "creativity", 2, 0, 8)?,
+                "remove_background": args["remove_background"].as_bool().unwrap_or(false),
+                "tolerance": number(&args, "tolerance", 24, 0, 100)? }), true, progress)?
+        }
         "list_assets" => {
             let kind = text(&args, "kind")?;
             let limit = number(&args, "limit", 20, 1, 100)? as usize;

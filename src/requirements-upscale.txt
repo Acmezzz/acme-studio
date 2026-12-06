@@ -1,0 +1,6 @@
+# Install with the private Image Runtime Python, which already ships CUDA Torch.
+kandinsky-image-sr @ https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF/resolve/main/python/kandinsky_image_sr-1.1.1-py3-none-any.whl
+diffusers==0.41.0
+huggingface-hub>=1.32,<2
+accelerate>=1.0,<2
+scipy

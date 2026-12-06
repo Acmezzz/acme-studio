@@ -86,6 +86,7 @@
             <button type="button" data-mode="text" aria-pressed="true">文生图</button>
             <button type="button" data-mode="layout" aria-pressed="false">版式</button>
             <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
+            <button type="button" data-mode="upscale" aria-pressed="false">AI 放大</button>
           </div>
           <div id="image-source-field" class="negative-field" hidden>
             <label for="image-source">原图</label>
@@ -100,6 +101,21 @@
             <label class="image-slg"><input id="pixel-clarity" type="checkbox" role="switch" checked> 清晰度优化</label>
             <label class="image-slg"><input id="pixel-restore-size" type="checkbox" role="switch" checked> 最邻近放大到原尺寸</label>
           </div>
+          <fieldset id="upscale-options" class="plain-fields negative-field" disabled hidden>
+            <div class="image-settings">
+              <label class="field" for="upscale-factor">放大倍率
+                <select id="upscale-factor"><option value="2">2×</option><option value="4" selected>4×</option></select>
+              </label>
+              <label class="field" for="upscale-creativity" title="数值越高，模型对原图细节的改动越大。">细节重绘 <small>0–8</small>
+                <input id="upscale-creativity" type="number" min="0" max="8" step="1" value="2" required>
+              </label>
+            </div>
+            <label class="image-slg"><input id="upscale-key" type="checkbox"> 放大后将纯色背景转透明</label>
+            <label id="upscale-tolerance-field" class="field" for="upscale-tolerance" hidden>背景容差 <small>0–100</small>
+              <input id="upscale-tolerance" type="number" min="0" max="100" step="1" value="24" required disabled>
+              <small>从原图边缘取样，适合紫底、绿底等纯色素材。</small>
+            </label>
+          </fieldset>
           <fieldset id="image-generation-settings" class="plain-fields">
             <div class="prompt-heading">
               <label for="image-prompt">正向提示词</label>
@@ -182,6 +198,7 @@
             <button id="reuse-prompts" type="button" disabled>复用提示词</button>
             <button id="reuse-recipe" type="button" disabled>复用整套设置</button>
             <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
+            <button id="upscale-from-result" type="button" disabled>AI 放大</button>
             <button class="primary" id="image-export" type="button" disabled>导出 PNG</button>
           </div>
           <button id="show-png-folder" type="button" hidden>打开导出文件夹</button>

@@ -216,6 +216,28 @@
     }
   },
   {
+    "name": "upscale_image",
+    "description": "Upscale a library PNG or local image with Kandinsky ImageSR 2.0. Optionally convert a solid background to alpha after upscaling.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "path": { "type": "string" },
+        "scale": { "type": "integer", "enum": [2, 4], "default": 4 },
+        "creativity": { "type": "integer", "minimum": 0, "maximum": 8, "default": 2 },
+        "remove_background": { "type": "boolean", "default": false },
+        "tolerance": { "type": "integer", "minimum": 0, "maximum": 100, "default": 24 }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "list_assets",
     "description": "List recent image or audio library items, newest first.",
     "inputSchema": {

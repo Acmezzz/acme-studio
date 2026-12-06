@@ -10,6 +10,8 @@ Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文�
 
 选中成品后，「复用提示词」回填模式和原始正负提示词。「复用整套设置」还会恢复画幅、种子、采样设置和版式框。旧成品只能恢复当时保存的信息。版式可把选中的成品叠在画板上描摹位置，底图只供预览。点「检查拼接」会在大图查看器中打开 2×2 平铺。滚轮以光标为中心缩放，放大后可拖动看接缝，也可用「100%」按原始像素尺寸检查。
 
+「AI 放大」使用本地 Kandinsky ImageSR 2.0。可以添加本地图、拖入左侧成品，或在成品下点击「AI 放大」。可选 2× 或 4×，细节重绘默认 2。图像已有透明通道时会保留透明度。对于紫底、绿底等纯色素材，可勾选「放大后将纯色背景转透明」，调节容差后生成透明 PNG。导出时的透明裁边只移除已经透明的外圈。角色帧或素材表需要固定画布尺寸时，关闭透明裁边。
+
 「跳层引导（SLG）」默认开启，调整 MOSS-Image 生成前半段的采样方式，可能改变画面结构。版式框用于指定元素的区域。「提示词增强」默认关闭，打开后会先改写正向提示词再生图。
 
 双击缩略图或图像预览可打开大图。大图支持滑杆或滚轮缩放、拖动查看细节、适合窗口、100% 和前后切换。窄窗口可直接在「生成设置」和「成品预览」间切换。生成任务可取消，取消后的下一次生成会重新加载权重。每条成品右侧的「×」可以删除库文件，已导出的副本会保留。
@@ -51,6 +53,7 @@ codex mcp add acme-studio -- "C:\Tools\Acme Studio\Game Assets Studio.exe" --mcp
 | `generate_image` | 批量文生图或版式生图。版式框用画布百分比表示。 |
 | `preview_layout` | 查看本地参考图或图库成品，在原图上预览编号版式框。 |
 | `pixelate_image` | 4× 降采样，可开关清晰度优化和最邻近放大。 |
+| `upscale_image` | Kandinsky 2×/4× 放大，可在放大后将纯色背景转透明。 |
 | `list_assets` / `inspect_asset` | 分页读取成品。检查 PNG 时会随结果返回图像。 |
 | `check_audio` | 量化检查音效时长、采样率、满幅、静音和循环接缝。 |
 | `export_asset` / `delete_asset` | 按成品 ID 导出或删除。删除需要 `confirm: true`。 |
@@ -81,3 +84,5 @@ CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标
 把模型放在项目目录的上一级 `Models` 文件夹。使用已有的 Comfy Desktop 数据目录运行 `python src\setup_image.py "C:\path\to\Comfy-Desktop"` 可准备本地 `Image Runtime`。所需 MOSS-Image 文件名见 `src/image_engine.py`，准备脚本会从 Comfy 的共享模型目录复制缺失的文件。已有运行时可执行 `python src\setup_image.py --trim` 清理内置 Comfy 的网页资源。
 
 音效使用 [OpenMOSS MOSS-SoundEffect-v2.0 权重](https://huggingface.co/OpenMOSS/MOSS-SoundEffect-v2.0)。图像使用 [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) 的 ComfyUI 权重。4× 像素化需要与本项目 Pixel4x 架构匹配的训练权重 `Models/pixel4x.pt`。公开仓库提供应用源码，模型权重、运行环境和个人作品由本机准备。第三方组件和模型适用各自的许可。
+
+AI 放大使用上一级的 `Models/Kandinsky-ImageSR-2.0` 和支持 BF16 的 CUDA 显卡。首次配置可在 PowerShell 运行 `& '.\Image Runtime\python\python.exe' -m pip install -r src\requirements-upscale.txt`。放大完成后释放该模型显存。

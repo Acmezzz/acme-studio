@@ -9,11 +9,14 @@ function el<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
 
-type Mode = 'text' | 'layout' | 'pixelate';
+type GenerationMode = 'text' | 'layout';
+type SourceMode = 'pixelate' | 'upscale';
+type Mode = GenerationMode | SourceMode;
+const isSourceMode = (value: Mode): value is SourceMode => value === 'pixelate' || value === 'upscale';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
-type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean };
-type ImagePrompts = { positive: string; negative: string; mode: Exclude<Mode, 'pixelate'>;
+type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean; upscale?: number; background_removed?: boolean };
+type ImagePrompts = { positive: string; negative: string; mode: GenerationMode;
   recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean; boxes?: Box[] } };
 type ImageSource = { input: File | Preview; url: string; title: string };
 
@@ -59,8 +62,13 @@ const reusePromptsButton = el<HTMLButtonElement>('reuse-prompts');
 const reuseRecipeButton = el<HTMLButtonElement>('reuse-recipe');
 const exportButton = el<HTMLButtonElement>('image-export');
 const pixelButton = el<HTMLButtonElement>('pixel-from-result');
+const upscaleButton = el<HTMLButtonElement>('upscale-from-result');
 const clarity = el<HTMLInputElement>('pixel-clarity');
 const restoreSize = el<HTMLInputElement>('pixel-restore-size');
+const upscaleFactor = el<HTMLSelectElement>('upscale-factor');
+const upscaleCreativity = el<HTMLInputElement>('upscale-creativity');
+const upscaleKey = el<HTMLInputElement>('upscale-key');
+const upscaleTolerance = el<HTMLInputElement>('upscale-tolerance');
 const exportDialog = el<HTMLDialogElement>('image-export-dialog');
 const name = el<HTMLInputElement>('png-name');
 const folder = el<HTMLInputElement>('png-folder');
@@ -75,8 +83,8 @@ let tilePreview = false;
 let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
-let pixelSource: ImageSource | undefined;
-const resultActions = [exportButton, pixelButton];
+let sourceImage: ImageSource | undefined;
+const resultActions = [exportButton, pixelButton, upscaleButton];
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, count: count.value, slg: slg.checked,
@@ -105,23 +113,24 @@ modes.forEach(button => button.addEventListener('click', () => {
   if (busy) return;
   const next = button.dataset.mode as Mode;
   if (next === mode) return;
-  if (mode !== 'pixelate') settings[mode] = readSettings();
+  if (!isSourceMode(mode)) settings[mode] = readSettings();
   mode = next;
   modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   editor.hidden = editor.disabled = mode !== 'layout';
-  const pixelating = mode === 'pixelate';
   for (const id of ['image-generation-settings', 'image-sampling']) {
     const fields = el<HTMLFieldSetElement>(id);
-    fields.hidden = fields.disabled = pixelating;
+    fields.hidden = fields.disabled = isSourceMode(next);
   }
-  el('pixel-options').hidden = !pixelating;
-  el('image-source-field').hidden = !pixelating;
-  el('image-run').textContent = pixelating ? '开始降采样' : '生成图像';
+  el('pixel-options').hidden = next !== 'pixelate';
+  const upscale = el<HTMLFieldSetElement>('upscale-options');
+  upscale.hidden = upscale.disabled = next !== 'upscale';
+  el('image-source-field').hidden = !isSourceMode(next);
+  el('image-run').textContent = next === 'upscale' ? '开始放大' : next === 'pixelate' ? '开始降采样' : '生成图像';
   message(status, '');
   selectPane('settings');
   refreshSource();
-  if (pixelating) return;
-  const values = settings[next as Exclude<Mode, 'pixelate'>];
+  if (isSourceMode(next)) return;
+  const values = settings[next];
   prompt.value = values.prompt;
   negative.value = values.negative;
   enhance.checked = values.enhance;
@@ -139,7 +148,7 @@ modes.forEach(button => button.addEventListener('click', () => {
 pickSource.addEventListener('click', () => source.click());
 source.addEventListener('change', () => {
   const file = source.files?.[0];
-  if (file && mode === 'pixelate') setSource(file);
+  if (file && isSourceMode(mode)) setSource(file);
   source.value = '';
 });
 
@@ -148,8 +157,8 @@ function setSource(input?: File | Preview) {
     message(status, '单张本地图像不能超过 20 MB。', true);
     return;
   }
-  if (pixelSource?.input instanceof File) URL.revokeObjectURL(pixelSource.url);
-  pixelSource = input instanceof File
+  if (sourceImage?.input instanceof File) URL.revokeObjectURL(sourceImage.url);
+  sourceImage = input instanceof File
     ? { input, url: URL.createObjectURL(input), title: input.name }
     : input && { input, url: convertFileSrc(input.path), title: input.title };
   message(status, '');
@@ -157,7 +166,7 @@ function setSource(input?: File | Preview) {
 }
 
 function refreshSource() {
-  const item = pixelSource;
+  const item = sourceImage;
   pickSource.textContent = item ? '更换图片' : '添加图片';
   el('source-hint').textContent = item ? '拖入左侧成品可替换' : '可拖入左侧成品';
   sourceList.replaceChildren();
@@ -456,7 +465,7 @@ function showPreview(item: Preview | undefined) {
   el('image-size').textContent = `${item.width} × ${item.height}`;
   openViewerButton.disabled = false;
   tileButton.disabled = false;
-  name.value = (item.pixelated ? 'pixel-' : 'image-') + Date.now();
+  name.value = (item.upscale ? 'upscale-' : item.pixelated ? 'pixel-' : 'image-') + Date.now();
   resultActions.forEach(button => { button.disabled = busy; });
   message(el('image-result-status'), '');
   if (viewer.open) updateViewer(item);
@@ -527,22 +536,23 @@ function openViewer(tiled = false) {
 }
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
-  `${item.width} × ${item.height}${item.pixelated ? ' · 4× 像素化' : ''}`, showPreview,
+  `${item.width} × ${item.height}${item.upscale ? ` · ${item.upscale}× 放大` : item.pixelated ? ' · 4× 像素化' : ''}${item.background_removed ? ' · 已去底' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true), item => {
-    if (pixelSource && !(pixelSource.input instanceof File) && pixelSource.input.id === item.id) setSource();
+    if (sourceImage && !(sourceImage.input instanceof File) && sourceImage.input.id === item.id) setSource();
   }, () => !busy, () => openViewer());
 
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
+const upscaleMode = document.querySelector<HTMLButtonElement>('[data-mode="upscale"]')!;
 
-function useResult(item: Preview) {
-  pixelMode.click();
+function useResult(item: Preview, next: SourceMode) {
+  (next === 'upscale' ? upscaleMode : pixelMode).click();
   setSource(item);
   selectPane('settings');
 }
 
-function acceptResultDrop(target: HTMLElement, acceptsDrop: () => boolean) {
+function acceptResultDrop(target: HTMLElement, sourceMode: () => SourceMode | undefined) {
   target.addEventListener('dragover', event => {
-    if (busy || !acceptsDrop() || !event.dataTransfer?.types.includes(imageDragType)) return;
+    if (busy || !sourceMode() || !event.dataTransfer?.types.includes(imageDragType)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     target.classList.add('drop-active');
@@ -554,16 +564,18 @@ function acceptResultDrop(target: HTMLElement, acceptsDrop: () => boolean) {
   });
   target.addEventListener('drop', event => {
     target.classList.remove('drop-active');
-    if (busy || !acceptsDrop() || !event.dataTransfer?.types.includes(imageDragType)) return;
+    const next = sourceMode();
+    if (busy || !next || !event.dataTransfer?.types.includes(imageDragType)) return;
     event.preventDefault();
     const item = library.get(event.dataTransfer.getData(imageDragType));
-    if (item) useResult(item);
+    if (item) useResult(item, next);
   });
   document.addEventListener('dragend', () => target.classList.remove('drop-active'));
 }
 
-acceptResultDrop(pixelMode, () => true);
-acceptResultDrop(el('image-source-drop'), () => mode === 'pixelate');
+acceptResultDrop(pixelMode, () => 'pixelate');
+acceptResultDrop(upscaleMode, () => 'upscale');
+acceptResultDrop(el('image-source-drop'), () => isSourceMode(mode) ? mode : undefined);
 
 openViewerButton.addEventListener('click', () => openViewer());
 tileButton.addEventListener('click', () => openViewer(true));
@@ -597,23 +609,32 @@ viewer.addEventListener('keydown', event => {
   library.move(event.key === 'ArrowLeft' ? -1 : 1);
 });
 
-pixelButton.addEventListener('click', () => {
-  if (!preview || busy) return;
-  useResult(preview);
-  el('image-run').focus();
-});
+for (const [button, next] of [[pixelButton, 'pixelate'], [upscaleButton, 'upscale']] as const) {
+  button.addEventListener('click', () => {
+    if (!preview || busy) return;
+    useResult(preview, next);
+    el('image-run').focus();
+  });
+}
+
+function syncTolerance() {
+  el('upscale-tolerance-field').hidden = !upscaleKey.checked;
+  upscaleTolerance.disabled = busy || !upscaleKey.checked;
+}
+upscaleKey.addEventListener('change', syncTolerance);
 
 function setBusy(value: boolean) {
   busy = value;
   form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
     'input, textarea, select, button',
   ).forEach(control => { control.disabled = value; });
+  syncTolerance();
   resultActions.forEach(button => { button.disabled = value || !preview; });
   syncReuseButton();
 }
 
 function syncReuseButton() {
-  reusePromptsButton.disabled = busy || readingPrompts || !preview || Boolean(preview.pixelated);
+  reusePromptsButton.disabled = busy || readingPrompts || !preview || Boolean(preview.pixelated || preview.upscale);
   reuseRecipeButton.disabled = reusePromptsButton.disabled;
 }
 
@@ -673,22 +694,27 @@ form.addEventListener('submit', async event => {
   selectPane('settings');
   message(status, '正在准备…');
   try {
-    const pixelating = mode === 'pixelate';
+    const processing = isSourceMode(mode);
     let data;
-    if (pixelating) {
-      if (!pixelSource) throw new Error('请选择一张原图。');
-      const { input, title } = pixelSource;
-      data = { mode, clarity: clarity.checked, restore_size: restoreSize.checked, title: '4× · ' + title,
+    if (processing) {
+      if (!sourceImage) throw new Error('请选择一张原图。');
+      const { input, title } = sourceImage;
+      const options = mode === 'upscale'
+        ? { scale: Number(upscaleFactor.value), creativity: upscaleCreativity.valueAsNumber,
+          remove_background: upscaleKey.checked, tolerance: upscaleKey.checked ? upscaleTolerance.valueAsNumber : undefined,
+          title: upscaleFactor.value + '× 放大 · ' + title }
+        : { clarity: clarity.checked, restore_size: restoreSize.checked, title: '4× · ' + title };
+      data = { mode, ...options,
         ...(input instanceof File ? { source: await encodeImage(input) } : { sourceId: input.id }) };
     } else {
       data = { mode, prompt: prompt.value, negative_prompt: negative.value, slg: slg.checked,
         enhance: enhance.checked, steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
         boxes: mode === 'layout' ? boxes() : undefined };
     }
-    const total = pixelating ? 1 : count.valueAsNumber;
+    const total = processing ? 1 : count.valueAsNumber;
     const complete = await runBatch(total, cancelButton, (text, error) => message(status, text, error),
       (progress, seed) => invoke<Preview>('generate_image', {
-        data: pixelating ? data : { ...data, seed }, progress,
+        data: processing ? data : { ...data, seed }, progress,
       }), library.add, seed.value === '' ? undefined : seed.valueAsNumber);
     if (complete) selectPane('preview');
   } catch (error) {
