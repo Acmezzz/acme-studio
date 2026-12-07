@@ -4,3 +4,15 @@ acme:
   diffusion_models: diffusion_models
   text_encoders: text_encoders
   vae: vae
+flux3:
+  base_path: ../../Models/Flux-3-Image-klein
+  diffusion_models: .
+  text_encoders: .
+  vae: .
+yue2:
+  base_path: ../../Models/Yue2
+  checkpoints: .
+stable_audio_3:
+  base_path: ../../Models/Stable-Audio-3-medium
+  checkpoints: .
+  text_encoders: .

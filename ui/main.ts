@@ -16,7 +16,12 @@ const count = el<HTMLInputElement>('sound-count');
 const cancel = el<HTMLButtonElement>('sound-cancel');
 const run = el<HTMLButtonElement>('run');
 const status = el('status');
-const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button');
+const musicModel = el<HTMLSelectElement>('bgm-model');
+const musicSeed = el<HTMLInputElement>('music-seed');
+const musicAbc = el<HTMLTextAreaElement>('music-abc');
+const reuseAbc = el<HTMLButtonElement>('reuse-abc');
+const audioModes = document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]');
+const controls = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement | HTMLSelectElement>('input, textarea, button, select');
 document.addEventListener('invalid', event => {
   const disclosure = (event.target as HTMLElement).closest<HTMLDetailsElement>('details');
   if (disclosure) disclosure.open = true;
@@ -35,10 +40,69 @@ const svg = document.querySelector('#waveform')!;
 type Preview = LibraryItem & {
   duration: number; waveform: number[];
   clipped_frames: number; issues: string[];
+  model?: string; abc?: string; prompt?: string; requested_duration?: number;
+  sample_rate: number; channels: number;
 };
 
 let latest: Preview | undefined;
 let bars: SVGRectElement[] = [];
+let audioMode = 'sfx';
+const audioDrafts: Record<string, { prompt: string; duration: string; count: string }> = {
+  sfx: { prompt: '', duration: '10', count: '1' },
+  bgm: { prompt: '', duration: '60', count: '1' },
+};
+const musicNames: Record<string, string> = { yue2: 'YuE2', sa3: 'Stable Audio 3 Medium' };
+
+function syncAudioMode() {
+  const bgm = audioMode === 'bgm';
+  const score = musicModel.value === 'yue2';
+  el('bgm-model-field').hidden = el('bgm-advanced').hidden = !bgm;
+  el('sfx-advanced').hidden = el('audio-examples').hidden = bgm;
+  el('music-abc-field').hidden = !score;
+  steps.disabled = negativePrompt.disabled = bgm;
+  musicAbc.disabled = !bgm || !score;
+  musicSeed.disabled = !bgm;
+  duration.min = bgm ? '5' : '0.1';
+  duration.max = bgm ? '180' : '30';
+  el('audio-duration-label').textContent = bgm && score ? '最长时长' : '时长';
+  el('audio-prompt-label').textContent = bgm ? '音乐描述' : '声音描述';
+  el('prompt-hint').textContent = bgm
+    ? '描述场景、情绪、乐器和速度。YuE2 会先写器乐乐谱，再生成音乐。'
+    : '中英文均可。先描述声源和动作，再补充节奏、距离或尾音。';
+  prompt.placeholder = bgm ? '开阔旷野，圆号与弦乐，96 BPM，宏大而带一点冒险感。' : examples.click[1];
+  run.querySelector('span')!.textContent = bgm ? '生成背景音乐' : '生成音效';
+}
+
+audioModes.forEach(button => button.addEventListener('click', () => {
+  const next = button.dataset.audioMode!;
+  if (run.disabled || next === audioMode) return;
+  audioDrafts[audioMode] = { prompt: prompt.value, duration: duration.value, count: count.value };
+  audioMode = next;
+  const draft = audioDrafts[next];
+  prompt.value = draft.prompt;
+  duration.value = draft.duration;
+  count.value = draft.count;
+  audioModes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  syncAudioMode();
+  message(status, '');
+}));
+const previousMusicModel = localStorage.getItem('studio-bgm-model');
+if (previousMusicModel && musicNames[previousMusicModel]) musicModel.value = previousMusicModel;
+musicModel.addEventListener('change', () => {
+  localStorage.setItem('studio-bgm-model', musicModel.value);
+  syncAudioMode();
+});
+reuseAbc.addEventListener('click', () => {
+  if (!latest?.abc || run.disabled) return;
+  audioModes[1].click();
+  musicModel.value = 'yue2';
+  syncAudioMode();
+  prompt.value = latest.prompt ?? latest.title;
+  duration.value = String(latest.requested_duration ?? Math.max(5, Math.ceil(latest.duration)));
+  musicAbc.value = latest.abc;
+  el<HTMLDetailsElement>('bgm-advanced').open = true;
+  musicAbc.focus();
+});
 
 const examples: Record<string, [number, string]> = {
   click: [0.5, 'One short, crisp button click, a tight mechanical snap with a soft low tick, close mic, dry, quick decay.'],
@@ -67,6 +131,7 @@ const modelLabels: Record<string, string> = {
   idle: '模型未加载', audio: '音效模型已加载', image: '图像模型已加载',
   pixel: '像素化模型已加载', external: '模型由另一会话（如 MCP）占用',
   reserved: '本会话保留显卡', busy: '模型正在处理任务',
+  flux3: 'FLUX.3 图像编辑已加载', yue2: 'YuE2 已加载', sa3: 'Stable Audio 3 已加载',
 };
 let lastRelease = '';
 async function refreshEngineStatus() {
@@ -114,6 +179,9 @@ function updatePlayback() {
 function showPreview(preview: Preview | undefined) {
   latest = preview;
   result.removeAttribute('title');
+  reuseAbc.hidden = !preview?.abc;
+  el('audio-format').textContent = preview
+    ? `WAV · ${preview.sample_rate / 1000} kHz · ${preview.channels === 2 ? '立体声' : '单声道'}` : '';
   if (!preview) {
     audio.pause();
     audio.removeAttribute('src');
@@ -141,7 +209,7 @@ function showPreview(preview: Preview | undefined) {
   });
   svg.replaceChildren(...bars);
   el('empty').hidden = true;
-  filename.value = 'sfx-' + Date.now();
+  filename.value = (preview.model ? 'bgm-' : 'sfx-') + Date.now();
   audio.src = convertFileSrc(preview.path);
   play.disabled = seek.disabled = openExport.disabled = run.disabled;
   updatePlayback();
@@ -154,19 +222,23 @@ function showPreview(preview: Preview | undefined) {
   }
 }
 
-const library = resultLibrary('wav', el('sound-library'), (item: Preview) => timeText(item.duration),
+const library = resultLibrary('wav', el('sound-library'), (item: Preview) =>
+  [timeText(item.duration), musicNames[item.model ?? '']].filter(Boolean).join(' · '),
   showPreview, error => message(result, error, true), () => {}, () => !run.disabled);
+syncAudioMode();
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (run.disabled) return;
   const text = prompt.value.trim();
   if (!text) {
-    message(status, '请输入声音描述。', true);
+    message(status, audioMode === 'bgm' ? '请输入音乐描述。' : '请输入声音描述。', true);
     prompt.focus();
     return;
   }
   controls.forEach(control => { control.disabled = true; });
+  audioModes.forEach(button => { button.disabled = true; });
+  reuseAbc.disabled = true;
   openExport.disabled = true;
   play.disabled = true;
   seek.disabled = true;
@@ -174,17 +246,24 @@ form.addEventListener('submit', async event => {
   message(status, '正在准备生成…');
   run.querySelector('span')!.textContent = '生成中…';
   const total = count.valueAsNumber;
+  const bgm = audioMode === 'bgm';
   try {
     await runBatch(total, cancel, (value, error) => message(status, value, error),
-      (progress, seed) => invoke<Preview>('generate', {
+      (progress, seed) => bgm ? invoke<Preview>('generate_music', {
+        data: { model: musicModel.value, prompt: text, duration: duration.valueAsNumber,
+          abc: musicModel.value === 'yue2' ? musicAbc.value : '', seed },
+        progress,
+      }) : invoke<Preview>('generate', {
         prompt: text, negativePrompt: negativePrompt.value.trim(),
         duration: duration.valueAsNumber, steps: steps.valueAsNumber,
         seed: total === 1 ? 0 : seed, progress,
-      }), library.add);
+      }), library.add, bgm && musicSeed.value !== '' ? musicSeed.valueAsNumber : undefined);
   } finally {
     controls.forEach(control => { control.disabled = false; });
+    audioModes.forEach(button => { button.disabled = false; });
+    reuseAbc.disabled = false;
     play.disabled = seek.disabled = openExport.disabled = !latest;
-    run.querySelector('span')!.textContent = '生成音效';
+    syncAudioMode();
   }
 });
 

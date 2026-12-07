@@ -1,6 +1,10 @@
 # Acme Studio
 
-Acme Studio 是 Windows 上的本地游戏素材工作台。支持音效、文生图、版式生图和 4× 像素化。搭好下面的环境后，双击 **Game Assets Studio.exe** 使用桌面界面。WAV 和 PNG 默认导出到 `Outputs`。PNG 可填写项目资产的绝对路径，工作台会记住该目录。导出后可查看完整路径或打开所在文件夹。
+Acme Studio 是 Windows 上的本地游戏素材工作台。搭好下面的环境后，双击 **Game Assets Studio.exe** 使用桌面界面。WAV 和 PNG 默认导出到 `Outputs`。PNG 可填写项目资产的绝对路径，工作台会记住该目录。导出后可查看完整路径或打开所在文件夹。
+
+「音频 → 背景音乐」可选择 YuE2 或 Stable Audio 3 Medium，默认 60 秒。SA3 直接按描述生成。YuE2 会先写 ABC 乐谱，将旋律和伴奏按器乐谱送入模型，再生成 WAV。YuE2 的时长是上限，音乐可能提前结束。在成品试听区点「复用 ABC 乐谱」可把音乐描述和乐谱回填，改好后再次生成。也可以从高级设置粘贴已有的 YuE2 双声部 ABC，其中 `Ins` 写旋律，`Vocal` 保留休止符和和弦。
+
+「图像 → 图像编辑」使用 FLUX.3 Klein 蒸馏版 INT8，默认 Euler / Simple、16 步、CFG 1。第一张是原图，后面最多添加三张姿势、风格或物件参考图。提示词可用 `<ref_image_0>` 指代原图，`<ref_image_1>` 指代第一张附加参考。输出尺寸跟随原图，宽高对齐到 16 的倍数，较大的参考图缩到约 1 M 像素。透明输入以洋红底参与编辑，输出为 RGB PNG。
 
 图像页使用本地 MOSS-Image。选择画幅后，修改宽或高会按比例联动并对齐模型尺寸。选「自定义」可以独立设置宽高（16 像素的倍数）。文生图和版式的输出统一限制在 0.25–2 M 像素，1 M 按 1024 × 1024 计算。文生图和版式可打开「提示词增强」。点击生成时，工作台会先用本地 Comfy 模板增强正向提示词，再自动生成图像，表单保留原文。版式可以拖动文字框和物体框，拖右下角缩放。点选画布上的框或用下拉菜单切换，下方只显示当前框的设置。换画幅时，每个框保留相对位置和大小。版式框用于约束元素的位置与范围，每次生成一张合成 PNG。文生图和版式的 CFG 都是 3.0。
 
@@ -50,7 +54,9 @@ codex mcp add acme-studio -- "C:\Tools\Acme Studio\Game Assets Studio.exe" --mcp
 | 工具 | 用途 |
 | --- | --- |
 | `generate_sound` | 生成 1–16 个音效，可指定时长、步数、负向提示词和种子。 |
+| `generate_music` | 用 YuE2 或 Stable Audio 3 Medium 生成 BGM，可传入 YuE2 ABC 乐谱。 |
 | `generate_image` | 批量文生图或版式生图。版式框用画布百分比表示。 |
+| `edit_image` | 用 FLUX.3 蒸馏版编辑图片。按顺序提供原图和参考图，可用成品 ID 或本地绝对路径。 |
 | `preview_layout` | 查看本地参考图或图库成品，在原图上预览编号版式框。 |
 | `pixelate_image` | 4× 降采样，可开关清晰度优化和最邻近放大。 |
 | `upscale_image` | Kandinsky 2×/4× 放大，可在放大后将纯色背景转透明。 |
@@ -78,6 +84,8 @@ codex mcp add acme-studio -- "C:\Tools\Acme Studio\Game Assets Studio.exe" --mcp
 CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标。可以用 `--seed` 指定种子，或用 `generate --request .\job.json` 的 `count` 字段批量生成，参数见 `schema`。`check` 检查时长、格式、峰值、满幅采样、首尾静音和循环接缝差；退出码 0 为通过、2 为指标未通过、1 为错误。实际声音是否合适仍需试听。
 
 ## 环境与构建
+
+图像编辑和 BGM 使用同一个本地推理运行时。新增模型目录为 `Models/Flux-3-Image-klein`、`Models/Yue2` 和 `Models/Stable-Audio-3-medium`，文件名见 `src/image_engine.py` 和 `src/music_engine.py`。切换模型时会释放前一个模型，关闭工作室或点击「释放显存」也会释放。
 
 准备 Windows WebView2、Node.js、Rust MSVC 工具链和 Visual Studio C++ Build Tools。用已有 CUDA PyTorch / TorchAudio 的 Python 运行 `src\setup.cmd "C:\path\to\python.exe"`，再运行 `src\build.ps1` 生成桌面 EXE 和音效 CLI。
 

@@ -302,6 +302,23 @@ fn save_sound(studio: &Studio, mut data: Value, progress: impl FnMut(String)) ->
 }
 
 #[tauri::command]
+async fn generate_music(app: AppHandle, data: Value, progress: Channel<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let item = save_music(&app.state::<Studio>(), data, |stage| { let _ = progress.send(stage); })?;
+        allow_result(&app, &item)?;
+        Ok(item)
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn save_music(studio: &Studio, mut data: Value, progress: impl FnMut(String)) -> Result<Value, String> {
+    let entry = new_entry(&studio.root, "wav")?;
+    let title = data["prompt"].as_str().unwrap_or("背景音乐").to_owned();
+    data["out"] = json!(media_path(entry.path(), "wav"));
+    let reply = studio.request("music_generate", data, progress)?;
+    record_entry(entry, "wav", &title, reply)
+}
+
+#[tauri::command]
 async fn generate_image(app: AppHandle, data: Value, progress: Channel<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let studio = app.state::<Studio>();
@@ -317,9 +334,10 @@ fn save_image(studio: &Studio, mut data: Value, local_paths: bool, progress: imp
         let (action, fallback_title) = match data["mode"].as_str() {
             Some("pixelate") => ("pixelate", "4× 像素化"),
             Some("upscale") => ("upscale", "Kandinsky 放大"),
+            Some("edit") => ("image_edit", "图像编辑"),
             _ => ("image_generate", "图像"),
         };
-        let source_tool = action != "image_generate";
+        let source_tool = matches!(action, "pixelate" | "upscale");
         let title = if source_tool { data["title"].as_str().unwrap_or(fallback_title) }
                     else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
@@ -330,6 +348,19 @@ fn save_image(studio: &Studio, mut data: Value, local_paths: bool, progress: imp
         if source_tool {
             if let Some(id) = inputs.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
                 inputs.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
+            }
+        }
+        if action == "image_edit" {
+            let references = inputs.get_mut("references").and_then(Value::as_array_mut)
+                .ok_or("请添加原图。")?;
+            for reference in references {
+                let source = reference.as_object_mut().ok_or("参考图格式无效。")?;
+                if !local_paths {
+                    source.remove("source_path");
+                }
+                if let Some(id) = source.remove("sourceId").and_then(|value| value.as_str().map(str::to_owned)) {
+                    source.insert("source_path".into(), json!(library_file(&studio.root, "png", &id)?));
+                }
             }
         }
         let reply = studio.request(action, data, progress)?;
@@ -374,7 +405,7 @@ fn read_image_prompts(root: &Path, id: &str) -> Result<Value, String> {
         }));
         if prompts["mode"].is_null() {
             prompts["mode"] = embedded_prompts(&path).map(|embedded| embedded["mode"].clone()).unwrap_or(json!("text"));
-        } else if prompts["mode"] == "edit" {
+        } else if prompts["mode"] == "edit" && saved["model"] != "flux3" {
             prompts["mode"] = json!("text");
         }
         return Ok(prompts);
@@ -521,7 +552,7 @@ fn main() {
             app.manage(Studio::new(exe.parent().unwrap().to_owned()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![generate, export, export_project_asset, show_export, generate_image, cancel_generation, release_engine, engine_status, list_results, delete_result, image_prompts])
+        .invoke_handler(tauri::generate_handler![generate, generate_music, export, export_project_asset, show_export, generate_image, cancel_generation, release_engine, engine_status, list_results, delete_result, image_prompts])
         .build(tauri::generate_context!())
         .expect("无法打开 BIRD Audio")
         .run(|app, event| {

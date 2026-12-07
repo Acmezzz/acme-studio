@@ -1,5 +1,5 @@
 use super::{delete_library_entry, export_media, library_file, read_image_prompts, read_results,
-    save_image, save_sound, Studio};
+    save_image, save_music, save_sound, Studio};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::{
@@ -79,6 +79,20 @@ fn call(studio: &Studio, tool: &str, mut args: Value, cancelled: &AtomicBool, mu
         "generate_sound" => {
             text(&args, "prompt")?;
             batch(args, cancelled, |data| save_sound(studio, data, &mut progress))?
+        }
+        "generate_music" => {
+            text(&args, "prompt")?;
+            batch(args, cancelled, |data| save_music(studio, data, &mut progress))?
+        }
+        "edit_image" => {
+            text(&args, "prompt")?;
+            let sources = args["references"].as_array().ok_or("Supply an array of reference images.")?;
+            let references = sources.iter().map(|source| {
+                local_source(studio, source, "png").map(|path| json!({ "source_path": path }))
+            }).collect::<Result<Vec<_>, _>>()?;
+            args["references"] = json!(references);
+            args["mode"] = json!("edit");
+            batch(args, cancelled, |data| save_image(studio, data, true, &mut progress))?
         }
         "generate_image" => {
             image_arguments(&mut args, "text")?;

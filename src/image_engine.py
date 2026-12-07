@@ -1,7 +1,10 @@
 """MOSS-Image presets and a private local image process."""
 
 import atexit
+from base64 import b64decode
+from io import BytesIO
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -24,6 +27,8 @@ MODELS = (
     ENCODER,
     "vae/flux2-vae.safetensors",
 )
+FLUX_MODELS = ("flux3-image-klein-int8-convrot.safetensors",
+               "qwen3vl_4b_int8_convrot.safetensors", "flux2-vae.safetensors")
 MIN_AREA = 512 ** 2
 MAX_AREA = 2 * 1024 ** 2
 SIZES = {"square": (1024, 1024), "portrait": (768, 1344), "landscape": (1344, 768)}
@@ -32,10 +37,15 @@ TEXT_SAMPLING = dict(steps=25, cfg=3.0, sampler_name="er_sde", scheduler="beta")
 HTTP = build_opener(ProxyHandler({}))
 _process = None
 _url = ""
+_family = None
 
 
 def is_running():
     return _process is not None and _process.poll() is None
+
+
+def active_family():
+    return _family if is_running() else None
 
 
 def stop():
@@ -60,13 +70,15 @@ def request(path, data=None):
         raise RuntimeError(f"图像引擎拒绝了请求：{details[:1400]}") from None
 
 
-def start(report, models=MODELS):
-    global _process, _url
+def start(report, models=MODELS, model_dir=MODEL_DIR, family="image"):
+    global _process, _url, _family
     for name in models:
-        if not (MODEL_DIR / name).is_file():
-            raise FileNotFoundError(f"找不到 MOSS-Image 权重：{MODEL_DIR / name}")
-    if _process is not None and _process.poll() is None:
+        if not (model_dir / name).is_file():
+            raise FileNotFoundError(f"找不到本地权重：{model_dir / name}")
+    if active_family() == family:
         return
+    if is_running():
+        stop()
     python = RUNTIME / "python/python.exe"
     core = RUNTIME / "core"
     if not python.is_file():
@@ -75,7 +87,7 @@ def start(report, models=MODELS):
         port_socket.bind(("127.0.0.1", 0))
         port = port_socket.getsockname()[1]
     _url = f"http://127.0.0.1:{port}"
-    report("正在启动 MOSS-Image…")
+    report("正在启动本地推理引擎…")
     frontend = RUNTIME / "headless"
     frontend.mkdir(exist_ok=True)
     with (RUNTIME / "engine.log").open("w", encoding="utf-8") as log:
@@ -91,6 +103,7 @@ def start(report, models=MODELS):
             cwd=core, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             creationflags=flags, env=environment,
         )
+    _family = family
     for _ in range(160):
         if _process.poll() is not None:
             break
@@ -139,7 +152,7 @@ def image_size(data):
     return width, height
 
 
-def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, slg=True):
+def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, slg=True, references=()):
     graph = {}
 
     def node(kind, **inputs):
@@ -147,17 +160,25 @@ def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, s
         graph[key] = {"class_type": kind, "inputs": inputs}
         return [key, 0]
 
-    model, encoder, decoder = (Path(name).name for name in MODELS)
+    model, encoder, decoder = (Path(name).name for name in (FLUX_MODELS if references else MODELS))
     unet = node("UNETLoader", unet_name=model, weight_dtype="default")
-    clip = node("CLIPLoader", clip_name=encoder, type="moss_image", device="default")
+    clip = node("CLIPLoader", clip_name=encoder, type="flux3" if references else "moss_image", device="default")
     vae = node("VAELoader", vae_name=decoder)
     latent = node("EmptyFlux2LatentImage", width=width, height=height, batch_size=1)
-    sampling = TEXT_SAMPLING.copy()
+    sampling = (dict(steps=16, cfg=1.0, sampler_name="euler", scheduler="simple")
+                if references else TEXT_SAMPLING.copy())
     if steps is not None:
         sampling["steps"] = steps
     positive = node("CLIPTextEncode", clip=clip, text=prompt)
     negative = node("CLIPTextEncode", clip=clip, text=NEGATIVE if negative_prompt is None else negative_prompt)
-    if slg:
+    if references:
+        conditioned = node("ReferenceMultiLatent", positive=positive, negative=negative, vae=vae,
+                           resolution="keep resolution", **{
+                               f"images.image{i}": node("LoadImage", image=name)
+                               for i, name in enumerate(references)
+                           })
+        positive, negative = conditioned, [conditioned[0], 1]
+    elif slg:
         unet = node("SkipLayerGuidanceDiTSimple", model=unet, double_layers="", single_layers="22",
                     start_percent=0.0, end_percent=0.5)
     samples = node("KSampler", model=unet, positive=positive, negative=negative, latent_image=latent,
@@ -165,6 +186,52 @@ def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, s
     preview = node("SaveImage", images=node("VAEDecode", samples=samples, vae=vae),
                    filename_prefix=f"acme-{uuid4().hex}")
     return graph, preview[0]
+
+
+def edit(data, report):
+    from PIL import Image, ImageOps
+    from tempfile import TemporaryDirectory
+
+    prompt = data["prompt"].strip()
+    if not prompt:
+        raise ValueError("请填写要做的改动。")
+    sources = data.get("references", [])
+    if not 1 <= len(sources) <= 4:
+        raise ValueError("请选择一张原图，最多再添加三张参考图。")
+    steps = data.get("steps", 16)
+    if type(steps) is not int or not 1 <= steps <= 100:
+        raise ValueError("采样步数须为 1–100 之间的整数。")
+    seed = int(data["seed"]) if data.get("seed") is not None else secrets.randbits(32)
+    if not 0 <= seed < 2**32:
+        raise ValueError("种子超出范围。")
+    out = Path(data["out"]).resolve()
+    inputs = RUNTIME / "input"
+    inputs.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="acme-edit-", dir=inputs) as folder:
+        names = []
+        for index, source in enumerate(sources):
+            original = source.get("source_path") or BytesIO(b64decode(source["source"], validate=True))
+            with Image.open(original, formats=("PNG", "JPEG", "WEBP")) as image:
+                rgba = ImageOps.exif_transpose(image).convert("RGBA")
+            image = Image.new("RGB", rgba.size, "#FF00FF")
+            image.paste(rgba, mask=rgba.getchannel("A"))
+            factor = min(1, math.sqrt(1024**2 / (image.width * image.height)))
+            size = tuple(max(16, round(dimension * factor / 16) * 16) for dimension in image.size)
+            if size != image.size:
+                image = image.resize(size, Image.Resampling.LANCZOS)
+            path = Path(folder) / f"reference-{index}.png"
+            image.save(path)
+            names.append(path.relative_to(inputs).as_posix())
+            if index == 0:
+                width, height = size
+        start(report, FLUX_MODELS, ROOT.parent / "Models/Flux-3-Image-klein", family="flux3")
+        graph, preview = workflow(prompt, width, height, seed, steps=steps, negative_prompt="", references=names)
+        result = run_workflow(graph, preview, report, "正在编辑图像…")
+        rendered = RUNTIME / "temp" / result["images"][0]["filename"]
+        rendered.rename(out)
+    return {"path": str(out), "width": width, "height": height, "seed": seed, "model": "flux3",
+            "prompts": {"positive": prompt, "negative": "", "mode": "edit"},
+            "recipe": {"width": width, "height": height, "seed": seed, "steps": steps}}
 
 
 def run_workflow(graph, output, report, stage, timeout=1200):

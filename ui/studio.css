@@ -124,6 +124,7 @@ summary > span { float: right; margin-left: 8px; color: var(--muted); font-size:
 .source-item img { width: 38px; height: 38px; object-fit: contain; flex-shrink: 0; background: #0c1414; border-radius: 4px; }
 .source-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .source-item button { min-height: 28px; min-width: 28px; padding: 0 5px; }
+#edit-source-list { display: grid; gap: 4px; list-style: none; padding: 0; margin: 8px 0 12px; }
 #image-output[hidden] { display: none; }
 .image-preview { background: #121a1b; border: 1px solid #30413e; border-radius: 9px; min-height: clamp(200px, 42dvh, 520px); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: hidden; }
 .image-preview p { color: var(--muted); font-size: 13px; padding: 16px; }

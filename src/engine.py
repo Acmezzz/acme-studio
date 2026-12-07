@@ -204,9 +204,9 @@ def dispatch(action, data, report):
         from layout_preview import preview_layout
 
         return preview_layout(data)
-    if action in ("image_generate", "generate", "studio_generate", "upscale") and "pixelate" in sys.modules:
+    if action in ("image_generate", "image_edit", "music_generate", "generate", "studio_generate", "upscale") and "pixelate" in sys.modules:
         sys.modules["pixelate"].release_gpu()
-    if action in ("image_generate", "pixelate", "upscale"):
+    if action in ("image_generate", "image_edit", "music_generate", "pixelate", "upscale"):
         if _model is not None:
             import gc
             import torch
@@ -214,6 +214,9 @@ def dispatch(action, data, report):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
+        if action == "music_generate":
+            from music_engine import generate as generate_music
+            return generate_music(data, report)
         if action in ("pixelate", "upscale"):
             from image_engine import stop
             stop()
@@ -221,6 +224,8 @@ def dispatch(action, data, report):
             from pixelate import generate as process_image
         elif action == "upscale":
             process_image = upscale_image
+        elif action == "image_edit":
+            from image_engine import edit as process_image
         else:
             from image_engine import generate as process_image
         result = process_image(data, report)
@@ -297,8 +302,8 @@ def model_status():
     if _model is not None:
         return "audio"
     image = sys.modules.get("image_engine")
-    if image is not None and image.is_running():
-        return "image"
+    if image is not None and (family := image.active_family()) is not None:
+        return family
     pixel = sys.modules.get("pixelate")
     if pixel is not None and pixel.is_loaded():
         return "pixel"
@@ -313,7 +318,7 @@ def serve():
         try:
             req = json.loads(line)
             action = req["action"]
-            if action in ("generate", "studio_generate", "image_generate", "pixelate", "upscale"):
+            if action in ("generate", "studio_generate", "image_generate", "image_edit", "music_generate", "pixelate", "upscale"):
                 claim_gpu()
             result = run(action, req["data"], lambda progress: print(encode({"progress": progress}), file=wire, flush=True))
             if action == "upscale" and model_status() == "reserved":

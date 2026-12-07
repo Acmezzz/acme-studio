@@ -10,7 +10,7 @@
       <div class="frame toolbar">
         <div class="brand">ACME <span>studio</span></div>
         <nav class="workspace-nav" aria-label="工作区">
-          <button type="button" data-workspace="sound" aria-pressed="true">音效</button>
+          <button type="button" data-workspace="sound" aria-pressed="true">音频</button>
           <button type="button" data-workspace="image" aria-pressed="false">图像</button>
         </nav>
         <div class="engine-controls">
@@ -24,31 +24,54 @@
         <div class="section-heading"><h2 id="library-title">成品列表</h2><span class="format" id="library-count"></span></div>
         <input type="search" id="library-search" placeholder="搜索成品" aria-label="搜索成品">
         <p class="hint" id="library-empty" role="status">正在读取成品…</p>
-        <div class="result-list" id="sound-library" aria-label="音效成品"></div>
+        <div class="result-list" id="sound-library" aria-label="音频成品"></div>
         <div class="result-list" id="image-library" aria-label="图像成品" hidden></div>
       </aside>
       <div class="studio-content">
     <main id="sound-workspace">
-      <h1 class="workspace-title">音效工作台</h1>
+      <div class="workspace-heading">
+        <h1 class="workspace-title">音频工作台</h1>
+        <nav class="image-modes" aria-label="音频模式">
+          <button type="button" data-audio-mode="sfx" aria-pressed="true">音效</button>
+          <button type="button" data-audio-mode="bgm" aria-pressed="false">背景音乐</button>
+        </nav>
+      </div>
       <form id="generate" class="card">
-        <label for="prompt">声音描述</label>
+        <div id="bgm-model-field" class="negative-field" hidden>
+          <label for="bgm-model">音乐模型</label>
+          <select id="bgm-model">
+            <option value="yue2">YuE2</option>
+            <option value="sa3">Stable Audio 3 Medium</option>
+          </select>
+        </div>
+        <label for="prompt" id="audio-prompt-label">声音描述</label>
         <textarea id="prompt" rows="3" aria-describedby="prompt-hint" spellcheck="false" required placeholder="One crisp wooden latch click as a door shuts, close mic, dry and short."></textarea>
         <p id="prompt-hint" class="hint">中英文均可。工作台建议先描述声源和动作，再按需要补充节奏、距离或尾音。</p>
-        <div class="examples" aria-label="提示词示例"><span>填入示例</span>
+        <div class="examples" id="audio-examples" aria-label="提示词示例"><span>填入示例</span>
           <button type="button" data-example="click">界面点击</button>
           <button type="button" data-example="steps">砂石脚步</button>
           <button type="button" data-example="impact">木箱撞击</button>
           <button type="button" data-example="rain">窗外细雨</button>
         </div>
         <div class="form-fields sound-fields">
-          <div><label for="duration">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
+          <div><label for="duration" id="audio-duration-label">时长</label><div class="unit"><input id="duration" type="number" min="0.1" max="30" step="0.1" value="10" required><span>秒</span></div></div>
           <div><label for="sound-count">数量 <small>1–16</small></label><input id="sound-count" type="number" min="1" max="16" step="1" value="1" required></div>
         </div>
-        <details class="settings-disclosure">
+        <details class="settings-disclosure" id="sfx-advanced">
           <summary>高级设置<span>采样步数 · 负面提示词</span></summary>
           <div class="advanced-settings">
             <div><label for="steps">采样步数 <small>50–150</small></label><input id="steps" type="number" min="50" max="150" step="1" value="100" required></div>
             <div><label for="negative-prompt">负面提示词 <small>可选</small></label><input id="negative-prompt" type="text" spellcheck="false" placeholder="例如：背景音乐、人声、风噪"></div>
+          </div>
+        </details>
+        <details class="settings-disclosure" id="bgm-advanced" hidden>
+          <summary>高级设置<span>种子与乐谱</span></summary>
+          <div class="advanced-settings">
+            <div><label for="music-seed">固定种子 <small>可选</small></label><input id="music-seed" type="number" min="0" max="4294967295" step="1" placeholder="自动随机"></div>
+            <div id="music-abc-field">
+              <label for="music-abc">ABC 乐谱 <small>可选</small></label>
+              <textarea id="music-abc" rows="7" spellcheck="false" maxlength="60000" placeholder="留空时，YuE2 会先生成乐谱。也可粘贴已编辑的 YuE2 乐谱。"></textarea>
+            </div>
           </div>
         </details>
         <div class="form-actions">
@@ -59,15 +82,16 @@
       </form>
 
       <section class="card preview" aria-labelledby="preview-heading">
-        <div class="section-heading"><h2 id="preview-heading">试听与导出</h2><span class="format">WAV · 48 kHz · 单声道</span></div>
+        <div class="section-heading"><h2 id="preview-heading">试听与导出</h2><span class="format" id="audio-format"></span></div>
         <div class="wave">
           <svg id="waveform" viewBox="0 0 800 84" preserveAspectRatio="none" aria-hidden="true"><path d="M0 42h800"/></svg>
-          <span id="empty">还没有音效，先生成一段试试</span>
+          <span id="empty">生成一段音频，或从左侧选取成品。</span>
           <input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度" disabled>
         </div>
         <div class="preview-footer">
           <button id="play" type="button" disabled>▶ <span>试听</span></button>
           <span class="time" id="time">0:00.0 / —</span>
+          <button id="reuse-abc" type="button" hidden>复用 ABC 乐谱</button>
           <button class="outline" id="open-export" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg>导出 WAV</button>
         </div>
         <p id="result" class="status" role="status"></p>
@@ -81,6 +105,7 @@
         <nav class="image-modes" aria-label="图像模式">
           <button type="button" data-mode="text" aria-pressed="true">文生图</button>
           <button type="button" data-mode="layout" aria-pressed="false">版式生图</button>
+          <button type="button" data-mode="edit" aria-pressed="false">图像编辑</button>
           <button type="button" data-mode="pixelate" aria-pressed="false">4× 像素化</button>
           <button type="button" data-mode="upscale" aria-pressed="false">AI 放大</button>
         </nav>
@@ -101,6 +126,25 @@
             </div>
             <ul id="source-list" aria-label="已选图像"></ul>
           </div>
+          <fieldset id="image-edit-options" class="plain-fields" disabled hidden>
+            <label for="edit-source">原图与参考图</label>
+            <div class="source-drop" id="edit-source-drop">
+              <button id="choose-edit-images" type="button">添加本地图像</button>
+              <button id="use-preview-edit" type="button" disabled>添加所选成品</button>
+              <input id="edit-source" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+              <p class="hint">第一张是原图。还可添加三张姿势、风格或物件参考图。较大的图片会缩到约 1 M 像素。</p>
+            </div>
+            <ol id="edit-source-list" aria-label="图像编辑的参考顺序"></ol>
+            <label for="edit-prompt">编辑指令</label>
+            <textarea id="edit-prompt" rows="4" required placeholder="让原图角色做出参考图 1 的姿势，保留原图的面具、服装和画风。"></textarea>
+            <details class="settings-disclosure">
+              <summary>高级设置<span>FLUX.3 Klein · 16 步</span></summary>
+              <div class="form-fields">
+                <div><label for="edit-steps">采样步数</label><input id="edit-steps" type="number" min="1" max="100" step="1" value="16" required></div>
+                <div><label for="edit-seed">固定种子 <small>可选</small></label><input id="edit-seed" type="number" min="0" max="4294967295" step="1" placeholder="自动随机"></div>
+              </div>
+            </details>
+          </fieldset>
           <div id="pixel-options" hidden>
             <label class="image-slg"><input id="pixel-clarity" type="checkbox" role="switch" checked> 清晰度优化</label>
             <label class="image-slg"><input id="pixel-restore-size" type="checkbox" role="switch" checked> 最邻近放大到原尺寸</label>
@@ -211,6 +255,7 @@
             <div class="result-tool-list">
               <button id="tile-preview" type="button" disabled>检查拼接</button>
               <button id="pixel-from-result" type="button" disabled>4× 像素化</button>
+              <button id="edit-from-result" type="button" disabled>用作编辑原图</button>
               <button id="reuse-prompts" type="button" disabled>复用提示词</button>
               <button id="reuse-recipe" type="button" disabled>复用整套设置</button>
             </div>

@@ -11,12 +11,12 @@ function el<T extends HTMLElement>(id: string) {
 
 type GenerationMode = 'text' | 'layout';
 type SourceMode = 'pixelate' | 'upscale';
-type Mode = GenerationMode | SourceMode;
+type Mode = GenerationMode | SourceMode | 'edit';
 const isSourceMode = (value: Mode): value is SourceMode => value === 'pixelate' || value === 'upscale';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
-type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean; upscale?: number; background_removed?: boolean };
-type ImagePrompts = { positive: string; negative: string; mode: GenerationMode;
+type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean; upscale?: number; background_removed?: boolean; model?: string };
+type ImagePrompts = { positive: string; negative: string; mode: GenerationMode | 'edit';
   recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean; boxes?: Box[] } };
 type ImageSource = { input: File | Preview; url: string; title: string };
 
@@ -36,6 +36,15 @@ const useCurrentSource = el<HTMLButtonElement>('use-current-source');
 const runButton = el<HTMLButtonElement>('image-run');
 const resultTools = el<HTMLDetailsElement>('image-result-tools');
 const sourceList = el<HTMLUListElement>('source-list');
+const editFiles = el<HTMLInputElement>('edit-source');
+const editList = el<HTMLOListElement>('edit-source-list');
+const editPrompt = el<HTMLTextAreaElement>('edit-prompt');
+const editSteps = el<HTMLInputElement>('edit-steps');
+const editSeed = el<HTMLInputElement>('edit-seed');
+const editOptions = el<HTMLFieldSetElement>('image-edit-options');
+const usePreviewEdit = el<HTMLButtonElement>('use-preview-edit');
+const editFromResult = el<HTMLButtonElement>('edit-from-result');
+const editImages: ImageSource[] = [];
 const ratio = el<HTMLSelectElement>('image-ratio');
 const customRatio = ratio.options[ratio.options.length - 1];
 const width = el<HTMLInputElement>('image-width');
@@ -87,7 +96,7 @@ let sizeChoices: [number, number][][] = [[], []];
 let readingPrompts = false;
 let preview: Preview | undefined;
 let sourceImage: ImageSource | undefined;
-const resultActions = [exportButton, pixelButton, upscaleButton];
+const resultActions = [exportButton, pixelButton, upscaleButton, editFromResult];
 
 function readSettings() {
   return { prompt: prompt.value, negative: negative.value, enhance: enhance.checked, steps: steps.value, count: count.value, slg: slg.checked,
@@ -120,21 +129,23 @@ modes.forEach(button => button.addEventListener('click', () => {
   if (busy) return;
   const next = button.dataset.mode as Mode;
   if (next === mode) return;
-  if (!isSourceMode(mode)) settings[mode] = readSettings();
+  if (mode === 'text' || mode === 'layout') settings[mode] = readSettings();
   mode = next;
   modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   editor.hidden = editor.disabled = mode !== 'layout';
   const generation = el<HTMLFieldSetElement>('image-generation-settings');
-  generation.hidden = generation.disabled = isSourceMode(next);
+  generation.hidden = generation.disabled = isSourceMode(next) || next === 'edit';
+  editOptions.hidden = editOptions.disabled = next !== 'edit';
   el('pixel-options').hidden = next !== 'pixelate';
   const upscale = el<HTMLFieldSetElement>('upscale-options');
   upscale.hidden = upscale.disabled = next !== 'upscale';
   el('image-source-field').hidden = !isSourceMode(next);
-  runButton.textContent = next === 'upscale' ? '开始放大' : next === 'pixelate' ? '开始像素化' : '生成图像';
+  runButton.textContent = next === 'edit' ? '开始编辑'
+    : next === 'upscale' ? '开始放大' : next === 'pixelate' ? '开始像素化' : '生成图像';
   message(status, '');
   selectPane('settings');
   refreshSource();
-  if (isSourceMode(next)) return;
+  if (isSourceMode(next) || next === 'edit') return;
   const values = settings[next];
   prompt.value = values.prompt;
   negative.value = values.negative;
@@ -174,9 +185,76 @@ function setSource(input?: File | Preview) {
 }
 
 function syncSourceActions() {
-  runButton.disabled = busy || (isSourceMode(mode) && !sourceImage);
+  runButton.disabled = busy || (isSourceMode(mode) && !sourceImage) || (mode === 'edit' && !editImages.length);
   useCurrentSource.disabled = busy || !preview || sourceImage?.input === preview;
+  usePreviewEdit.disabled = busy || !preview || editImages.length >= 4;
 }
+
+function addEditImage(input: File | Preview, first = false) {
+  if (editImages.length >= 4 && !first) {
+    message(status, '最多使用四张图像。', true);
+    return;
+  }
+  if (input instanceof File && input.size > 20 * 1024 * 1024) {
+    message(status, '单张本地图像不能超过 20 MB。', true);
+    return;
+  }
+  const image = input instanceof File
+    ? { input, url: URL.createObjectURL(input), title: input.name }
+    : { input, url: convertFileSrc(input.path), title: input.title };
+  if (first) {
+    const old = editImages[0];
+    if (old?.input instanceof File) URL.revokeObjectURL(old.url);
+    editImages[0] = image;
+  } else {
+    editImages.push(image);
+  }
+  message(status, '');
+  renderEditImages();
+}
+
+function renderEditImages() {
+  editList.replaceChildren();
+  for (const [index, item] of editImages.entries()) {
+    const row = document.createElement('li');
+    row.className = 'source-item';
+    const thumb = document.createElement('img');
+    thumb.src = item.url;
+    thumb.alt = '';
+    const caption = document.createElement('span');
+    caption.textContent = `${index ? '参考图 ' + index : '原图'} · ${item.title}`;
+    caption.title = caption.textContent;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.ariaLabel = '移除 ' + caption.textContent;
+    remove.addEventListener('click', () => {
+      if (item.input instanceof File) URL.revokeObjectURL(item.url);
+      editImages.splice(index, 1);
+      renderEditImages();
+      el('choose-edit-images').focus();
+    });
+    row.append(thumb, caption, remove);
+    editList.append(row);
+  }
+  syncSourceActions();
+}
+
+el('choose-edit-images').addEventListener('click', () => editFiles.click());
+editFiles.addEventListener('change', () => {
+  for (const file of Array.from(editFiles.files ?? [])) addEditImage(file);
+  editFiles.value = '';
+});
+usePreviewEdit.addEventListener('click', () => {
+  if (preview) addEditImage(preview);
+});
+editFromResult.addEventListener('click', () => {
+  if (!preview || busy) return;
+  Array.from(modes).find(button => button.dataset.mode === 'edit')?.click();
+  addEditImage(preview, true);
+  resultTools.open = false;
+  selectPane('settings');
+});
 
 function refreshSource() {
   const item = sourceImage;
@@ -480,7 +558,7 @@ function showPreview(item: Preview | undefined) {
   output.classList.toggle('pixelated', Boolean(item.pixelated));
   output.hidden = false;
   el('image-empty').hidden = true;
-  el('image-size').textContent = `${item.width} × ${item.height}`;
+  el('image-size').textContent = `${item.width} × ${item.height}${item.model === 'flux3' ? ' · FLUX.3' : ''}`;
   openViewerButton.disabled = false;
   tileButton.disabled = false;
   name.value = (item.upscale ? 'upscale-' : item.pixelated ? 'pixel-' : 'image-') + Date.now();
@@ -559,9 +637,14 @@ function openViewer(tiled = false) {
 }
 
 const library = resultLibrary('png', el('image-library'), (item: Preview) =>
-  `${item.width} × ${item.height}${item.upscale ? ` · ${item.upscale}× 放大` : item.pixelated ? ' · 4× 像素化' : ''}${item.background_removed ? ' · 已去底' : ''}`, showPreview,
+  `${item.width} × ${item.height}${item.upscale ? ` · ${item.upscale}× 放大` : item.pixelated ? ' · 4× 像素化' : item.model === 'flux3' ? ' · FLUX.3' : ''}${item.background_removed ? ' · 已去底' : ''}`, showPreview,
   error => message(el('image-result-status'), error, true), item => {
     if (sourceImage && !(sourceImage.input instanceof File) && sourceImage.input.id === item.id) setSource();
+    for (let index = editImages.length - 1; index >= 0; index--) {
+      const input = editImages[index].input;
+      if (!(input instanceof File) && input.id === item.id) editImages.splice(index, 1);
+    }
+    renderEditImages();
   }, () => !busy, () => openViewer());
 
 const pixelMode = document.querySelector<HTMLButtonElement>('[data-mode="pixelate"]')!;
@@ -574,7 +657,7 @@ function useResult(item: Preview, next: SourceMode) {
   selectPane('settings');
 }
 
-function acceptResultDrop(target: HTMLElement, sourceMode: () => SourceMode | undefined) {
+function acceptResultDrop(target: HTMLElement, sourceMode: () => SourceMode | 'edit' | undefined) {
   target.addEventListener('dragover', event => {
     if (busy || !sourceMode() || !event.dataTransfer?.types.includes(imageDragType)) return;
     event.preventDefault();
@@ -592,7 +675,10 @@ function acceptResultDrop(target: HTMLElement, sourceMode: () => SourceMode | un
     if (busy || !next || !event.dataTransfer?.types.includes(imageDragType)) return;
     event.preventDefault();
     const item = library.get(event.dataTransfer.getData(imageDragType));
-    if (item) useResult(item, next);
+    if (item) {
+      if (next === 'edit') addEditImage(item);
+      else useResult(item, next);
+    }
   });
   document.addEventListener('dragend', () => target.classList.remove('drop-active'));
 }
@@ -600,6 +686,7 @@ function acceptResultDrop(target: HTMLElement, sourceMode: () => SourceMode | un
 acceptResultDrop(pixelMode, () => 'pixelate');
 acceptResultDrop(upscaleMode, () => 'upscale');
 acceptResultDrop(el('image-source-drop'), () => isSourceMode(mode) ? mode : undefined);
+acceptResultDrop(el('edit-source-drop'), () => mode === 'edit' ? mode : undefined);
 
 openViewerButton.addEventListener('click', () => openViewer());
 tileButton.addEventListener('click', () => openViewer(true));
@@ -677,6 +764,16 @@ async function reuseImageSettings(full: boolean) {
     target?.click();
     selectPane('settings');
     resultTools.open = false;
+    if (saved.mode === 'edit') {
+      editPrompt.value = saved.positive;
+      if (full) {
+        editSteps.value = String(saved.recipe?.steps ?? 16);
+        editSeed.value = saved.recipe?.seed == null ? '' : String(saved.recipe.seed);
+        message(status, '已恢复指令和采样设置。请核对原图和参考图。');
+      }
+      editPrompt.focus();
+      return;
+    }
     prompt.value = saved.positive;
     negative.value = saved.negative;
     if (full) {
@@ -729,7 +826,12 @@ form.addEventListener('submit', async event => {
   try {
     const processing = isSourceMode(mode);
     let data;
-    if (processing) {
+    if (mode === 'edit') {
+      if (!editImages.length) throw new Error('请添加原图。');
+      const references = await Promise.all(editImages.map(async ({ input }) => input instanceof File
+        ? { source: await encodeImage(input) } : { sourceId: input.id }));
+      data = { mode, prompt: editPrompt.value, steps: editSteps.valueAsNumber, references };
+    } else if (processing) {
       if (!sourceImage) throw new Error('请选择一张原图。');
       const { input, title } = sourceImage;
       const options = mode === 'upscale'
@@ -744,11 +846,12 @@ form.addEventListener('submit', async event => {
         enhance: enhance.checked, steps: steps.valueAsNumber, width: width.valueAsNumber, height: height.valueAsNumber,
         boxes: mode === 'layout' ? boxes() : undefined };
     }
-    const total = processing ? 1 : count.valueAsNumber;
+    const total = processing || mode === 'edit' ? 1 : count.valueAsNumber;
+    const activeSeed = mode === 'edit' ? editSeed : seed;
     const complete = await runBatch(total, cancelButton, (text, error) => message(status, text, error),
       (progress, seed) => invoke<Preview>('generate_image', {
         data: processing ? data : { ...data, seed }, progress,
-      }), library.add, seed.value === '' ? undefined : seed.valueAsNumber);
+      }), library.add, activeSeed.value === '' ? undefined : activeSeed.valueAsNumber);
     if (complete) {
       if (total > 1) message(el('image-result-status'), status.textContent ?? '');
       selectPane('preview');
