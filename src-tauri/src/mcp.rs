@@ -85,7 +85,9 @@ fn call(studio: &Studio, tool: &str, mut args: Value, cancelled: &AtomicBool, mu
             batch(args, cancelled, |data| save_music(studio, data, &mut progress))?
         }
         "edit_image" => {
-            text(&args, "prompt")?;
+            if !args["regions"].as_array().is_some_and(|regions| !regions.is_empty()) {
+                text(&args, "prompt")?;
+            }
             let sources = args["references"].as_array().ok_or("Supply an array of reference images.")?;
             let references = sources.iter().map(|source| {
                 local_source(studio, source, "png").map(|path| json!({ "source_path": path }))

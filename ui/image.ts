@@ -14,10 +14,12 @@ type SourceMode = 'pixelate' | 'upscale';
 type Mode = GenerationMode | SourceMode | 'edit';
 const isSourceMode = (value: Mode): value is SourceMode => value === 'pixelate' || value === 'upscale';
 type Bounds = { x: number; y: number; w: number; h: number };
-type Box = Bounds & { kind: 'text' | 'object'; text: string; caption?: string };
+type Region = Bounds & { text: string };
+type Box = Region & { kind: 'text' | 'object'; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean; upscale?: number; background_removed?: boolean; model?: string };
 type ImagePrompts = { positive: string; negative: string; mode: GenerationMode | 'edit';
-  recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean; boxes?: Box[] } };
+  recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean;
+    boxes?: Box[]; regions?: Region[]; lock_outside?: boolean } };
 type ImageSource = { input: File | Preview; url: string; title: string };
 
 const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]');
@@ -54,6 +56,14 @@ const layout = el('layout-items');
 const boxSelection = el<HTMLSelectElement>('layout-selection');
 const board = el('layout-board');
 const underlay = el<HTMLButtonElement>('layout-underlay');
+const boardImage = document.createElement('img');
+boardImage.className = 'layout-underlay';
+boardImage.alt = '';
+const addTextBox = editor.querySelector<HTMLButtonElement>('[data-add-box="text"]')!;
+const addObjectBox = editor.querySelector<HTMLButtonElement>('[data-add-box="object"]')!;
+const lockOutside = el<HTMLInputElement>('edit-lock-outside');
+const savedBoxes: Record<'layout' | 'edit', Box[]> = { layout: [], edit: [] };
+let editBoardSource: string | undefined;
 const status = el('image-status');
 const cancelButton = el<HTMLButtonElement>('image-cancel');
 const output = el<HTMLImageElement>('image-output');
@@ -130,9 +140,9 @@ modes.forEach(button => button.addEventListener('click', () => {
   const next = button.dataset.mode as Mode;
   if (next === mode) return;
   if (mode === 'text' || mode === 'layout') settings[mode] = readSettings();
+  if (mode === 'edit' || mode === 'layout') savedBoxes[mode] = boxes();
   mode = next;
   modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-  editor.hidden = editor.disabled = mode !== 'layout';
   const generation = el<HTMLFieldSetElement>('image-generation-settings');
   generation.hidden = generation.disabled = isSourceMode(next) || next === 'edit';
   editOptions.hidden = editOptions.disabled = next !== 'edit';
@@ -145,6 +155,19 @@ modes.forEach(button => button.addEventListener('click', () => {
   message(status, '');
   selectPane('settings');
   refreshSource();
+  if (next === 'edit') editPrompt.after(editor);
+  else el('image-advanced').before(editor);
+  editor.toggleAttribute('data-edit', next === 'edit');
+  editor.hidden = editor.disabled = next !== 'layout' && (next !== 'edit' || !editImages.length);
+  el('layout-title').textContent = next === 'edit' ? '版式编辑' : '版式框';
+  el('edit-lock-option').hidden = next !== 'edit';
+  addTextBox.hidden = underlay.hidden = next === 'edit';
+  lockOutside.disabled = next !== 'edit';
+  addObjectBox.textContent = next === 'edit' ? '+ 编辑区域' : '+ 物体框';
+  el('layout-hint').textContent = next === 'edit'
+    ? '拖动框定位，拖右下角缩放。填写每个框的改动。勾选锁定框外时，成品只替换框内。'
+    : '拖动框移动，拖动右下角缩放。底图只用于对照。';
+  if (next === 'edit' || next === 'layout') restoreBoxes(savedBoxes[next]);
   if (isSourceMode(next) || next === 'edit') return;
   const values = settings[next];
   prompt.value = values.prompt;
@@ -237,6 +260,16 @@ function renderEditImages() {
     row.append(thumb, caption, remove);
     editList.append(row);
   }
+  const next = editImages[0]?.url;
+  if (editBoardSource && editBoardSource !== next) {
+    savedBoxes.edit = [];
+    if (mode === 'edit') restoreBoxes([]);
+  }
+  editBoardSource = next;
+  if (mode === 'edit') {
+    editor.hidden = editor.disabled = !next;
+    updateBoard();
+  }
   syncSourceActions();
 }
 
@@ -328,9 +361,17 @@ function updateCanvasSize() {
   let a = w, b = h;
   while (b) [a, b] = [b, a % b];
   customRatio.textContent = `自定义 · ${w / a}:${h / a}`;
+  sizeBoard(w, h);
+}
+
+function sizeBoard(w: number, h: number) {
   board.style.aspectRatio = `${w} / ${h}`;
   board.style.maxWidth = `${288 * w / h}px`;
 }
+
+boardImage.addEventListener('load', () => {
+  if (mode === 'edit') sizeBoard(boardImage.naturalWidth, boardImage.naturalHeight);
+});
 
 ratio.addEventListener('change', applyRatio);
 [width, height].forEach((input, axis, dimensions) => {
@@ -363,7 +404,8 @@ function addBox(kind: Box['kind'], saved?: Box) {
   title.textContent = kind === 'text' ? '文字框' : '物体框';
   const text = document.createElement('input');
   text.dataset.key = 'text';
-  text.placeholder = kind === 'text' ? '填写要显示的文字' : '描述框内物体';
+  text.placeholder = mode === 'edit' ? '例如：把灯罩玻璃改成琥珀色'
+    : kind === 'text' ? '填写要显示的文字' : '描述框内物体';
   text.setAttribute('aria-label', text.placeholder);
   field.append(title, text);
   if (kind === 'text') {
@@ -383,7 +425,8 @@ function addBox(kind: Box['kind'], saved?: Box) {
     input.min = key === 'x' || key === 'y' ? '0' : '1';
     input.max = '100';
     input.dataset.key = key;
-    input.value = key === 'x' ? '10' : key === 'y' ? (kind === 'text' ? '10' : '35') : key === 'w' ? '80' : (kind === 'text' ? '20' : '55');
+    input.value = mode === 'edit' ? '25'
+      : key === 'x' ? '10' : key === 'y' ? (kind === 'text' ? '10' : '35') : key === 'w' ? '80' : (kind === 'text' ? '20' : '55');
     item.append(input);
     grid.append(item);
   });
@@ -395,7 +438,7 @@ function addBox(kind: Box['kind'], saved?: Box) {
     field.remove();
     updateBoard();
     if (activeBox) boxField(activeBox, 'text').focus();
-    else editor.querySelector<HTMLButtonElement>('[data-add-box]')?.focus();
+    else (mode === 'edit' ? addObjectBox : addTextBox).focus();
   });
   field.append(grid, remove);
   if (saved) {
@@ -426,6 +469,13 @@ function boxes(): Box[] {
   }));
 }
 
+function restoreBoxes(saved: Box[]) {
+  activeBox = undefined;
+  layout.replaceChildren();
+  for (const box of saved) addBox(box.kind, box);
+  updateBoard();
+}
+
 function placeBox(mark: HTMLElement, { x, y, w, h }: Bounds) {
   mark.style.left = x + '%';
   mark.style.top = y + '%';
@@ -447,7 +497,7 @@ function selectBox(field: HTMLFieldSetElement) {
 function updateBoard() {
   const options: HTMLOptionElement[] = [];
   board.replaceChildren(...boxes().map((box, index) => {
-    const title = `${index + 1} · ${box.kind === 'text' ? '文字框' : '物体框'}`;
+    const title = `${index + 1} · ${mode === 'edit' ? '编辑区域' : box.kind === 'text' ? '文字框' : '物体框'}`;
     const field = layout.children[index];
     field.querySelector('legend')!.textContent = title;
     const description = box.text.trim();
@@ -466,12 +516,16 @@ function updateBoard() {
   boxSelection.replaceChildren(...options);
   boxSelection.hidden = options.length < 2;
   if (activeBox) selectBox(activeBox);
-  if (preview && underlay.getAttribute('aria-pressed') === 'true') {
-    const reference = document.createElement('img');
-    reference.className = 'layout-underlay';
-    reference.alt = '';
-    reference.src = convertFileSrc(preview.path);
-    board.prepend(reference);
+  const url = mode === 'edit' ? editImages[0]?.url
+    : preview && underlay.getAttribute('aria-pressed') === 'true' ? convertFileSrc(preview.path) : undefined;
+  if (url) {
+    if (boardImage.getAttribute('src') !== url) boardImage.src = url;
+    if (mode === 'edit' && boardImage.naturalWidth) sizeBoard(boardImage.naturalWidth, boardImage.naturalHeight);
+    board.prepend(boardImage);
+  }
+  if (mode === 'edit') {
+    editPrompt.required = !options.length;
+    el('edit-prompt-optional').hidden = editPrompt.required;
   }
 }
 
@@ -769,7 +823,9 @@ async function reuseImageSettings(full: boolean) {
       if (full) {
         editSteps.value = String(saved.recipe?.steps ?? 16);
         editSeed.value = saved.recipe?.seed == null ? '' : String(saved.recipe.seed);
-        message(status, '已恢复指令和采样设置。请核对原图和参考图。');
+        lockOutside.checked = saved.recipe?.lock_outside ?? true;
+        restoreBoxes((saved.recipe?.regions ?? []).map(region => ({ ...region, kind: 'object' })));
+        message(status, '已恢复编辑设置。请核对原图和参考图。');
       }
       editPrompt.focus();
       return;
@@ -791,10 +847,7 @@ async function reuseImageSettings(full: boolean) {
       seed.value = recipe?.seed == null ? '' : String(recipe.seed);
       count.value = '1';
       if (saved.mode === 'layout' && recipe?.boxes) {
-        activeBox = undefined;
-        layout.replaceChildren();
-        for (const box of recipe.boxes) addBox(box.kind, box);
-        updateBoard();
+        restoreBoxes(recipe.boxes);
       }
       message(status, recipe?.steps != null
         ? '已恢复设置。清空种子可以生成新变体。'
@@ -830,7 +883,9 @@ form.addEventListener('submit', async event => {
       if (!editImages.length) throw new Error('请添加原图。');
       const references = await Promise.all(editImages.map(async ({ input }) => input instanceof File
         ? { source: await encodeImage(input) } : { sourceId: input.id }));
-      data = { mode, prompt: editPrompt.value, steps: editSteps.valueAsNumber, references };
+      const regions = boxes().map(({ x, y, w, h, text }) => ({ x, y, w, h, text }));
+      data = { mode, prompt: editPrompt.value, steps: editSteps.valueAsNumber, references,
+        regions, lock_outside: lockOutside.checked };
     } else if (processing) {
       if (!sourceImage) throw new Error('请选择一张原图。');
       const { input, title } = sourceImage;

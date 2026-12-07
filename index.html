@@ -135,7 +135,7 @@
               <p class="hint">第一张是原图。还可添加三张姿势、风格或物件参考图。较大的图片会缩到约 1 M 像素。</p>
             </div>
             <ol id="edit-source-list" aria-label="图像编辑的参考顺序"></ol>
-            <label for="edit-prompt">编辑指令</label>
+            <label for="edit-prompt">编辑指令 <small id="edit-prompt-optional" hidden>可选</small></label>
             <textarea id="edit-prompt" rows="4" required placeholder="让原图角色做出参考图 1 的姿势，保留原图的面具、服装和画风。"></textarea>
             <details class="settings-disclosure">
               <summary>高级设置<span>FLUX.3 Klein · 16 步</span></summary>
@@ -199,14 +199,15 @@
               <label class="image-slg" title="调整 MOSS-Image 生成前半段的采样方式，可能改变画面结构。"><input id="image-slg" type="checkbox" role="switch" checked> 跳层引导（SLG）</label>
             </div>
             <fieldset id="layout-editor" class="negative-field" disabled hidden>
-              <legend>版式框</legend>
+              <legend id="layout-title">版式框</legend>
               <div id="layout-board" role="img" aria-label="版式框位置预览"></div>
               <div class="layout-actions">
                 <button type="button" data-add-box="text">+ 文字框</button>
                 <button type="button" data-add-box="object">+ 物体框</button>
                 <button type="button" id="layout-underlay" aria-pressed="false">显示成品底图</button>
               </div>
-              <p class="hint">拖动框移动，拖动右下角缩放。底图只用于对照。</p>
+              <p class="hint" id="layout-hint">拖动框移动，拖动右下角缩放。底图只用于对照。</p>
+              <label class="image-slg" id="edit-lock-option" hidden><input id="edit-lock-outside" type="checkbox" checked> 锁定框外</label>
               <select id="layout-selection" aria-label="选择版式框" hidden></select>
               <div id="layout-items"></div>
             </fieldset>

@@ -334,12 +334,13 @@ fn save_image(studio: &Studio, mut data: Value, local_paths: bool, progress: imp
         let (action, fallback_title) = match data["mode"].as_str() {
             Some("pixelate") => ("pixelate", "4× 像素化"),
             Some("upscale") => ("upscale", "Kandinsky 放大"),
+            Some("edit") if data["regions"].as_array().is_some_and(|regions| !regions.is_empty()) => ("image_edit", "版式编辑"),
             Some("edit") => ("image_edit", "图像编辑"),
             _ => ("image_generate", "图像"),
         };
         let source_tool = matches!(action, "pixelate" | "upscale");
         let title = if source_tool { data["title"].as_str().unwrap_or(fallback_title) }
-                    else { data["prompt"].as_str().unwrap_or("图像") }.to_owned();
+                    else { data["prompt"].as_str().filter(|text| !text.trim().is_empty()).unwrap_or(fallback_title) }.to_owned();
         let inputs = data.as_object_mut().ok_or("图像请求格式错误。")?;
         inputs.insert("out".into(), json!(path));
         if !local_paths {

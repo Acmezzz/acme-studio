@@ -67,11 +67,15 @@
   },
   {
     "name": "edit_image",
-    "description": "Edit a source image with FLUX.3 Klein distilled. The first reference is the image to edit. Prompt tags <ref_image_0> through <ref_image_3> refer to inputs in order. Output size follows the first image, capped near 1 MP.",
+    "description": "Edit a source image with FLUX.3 Klein distilled. The first reference is the image to edit. Prompt tags <ref_image_0> through <ref_image_3> refer to inputs in order. Supply a prompt, per-region instructions, or both. With regions, lock_outside defaults to true and preserves the normalized source pixels outside every box. Output size follows the first image, capped near 1 MP.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["prompt", "references"],
+      "required": ["references"],
+      "anyOf": [
+        { "required": ["prompt"], "properties": { "prompt": { "minLength": 1 } } },
+        { "required": ["regions"], "properties": { "regions": { "minItems": 1 } } }
+      ],
       "properties": {
         "prompt": { "type": "string" },
         "references": {
@@ -88,6 +92,23 @@
             "additionalProperties": false
           }
         },
+        "regions": {
+          "type": "array",
+          "description": "Boxes measured in whole percent of the first reference, from its top-left. A box must fit entirely on the image.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "w", "h", "text"],
+            "properties": {
+              "x": { "type": "integer", "minimum": 0, "maximum": 99 },
+              "y": { "type": "integer", "minimum": 0, "maximum": 99 },
+              "w": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "h": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "text": { "type": "string", "minLength": 1, "description": "What to change within this region." }
+            }
+          }
+        },
+        "lock_outside": { "type": "boolean", "default": true },
         "steps": { "type": "integer", "minimum": 1, "maximum": 100, "default": 16 },
         "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
         "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 1 }
