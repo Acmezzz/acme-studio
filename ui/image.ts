@@ -14,12 +14,12 @@ type SourceMode = 'pixelate' | 'upscale';
 type Mode = GenerationMode | SourceMode | 'edit';
 const isSourceMode = (value: Mode): value is SourceMode => value === 'pixelate' || value === 'upscale';
 type Bounds = { x: number; y: number; w: number; h: number };
-type Region = Bounds & { text: string };
+type Region = Bounds & { text: string; subject?: string };
 type Box = Region & { kind: 'text' | 'object'; caption?: string };
 type Preview = LibraryItem & { width: number; height: number; pixelated?: boolean; upscale?: number; background_removed?: boolean; model?: string };
 type ImagePrompts = { positive: string; negative: string; mode: GenerationMode | 'edit';
   recipe?: { width?: number; height?: number; steps?: number; seed?: number; slg?: boolean; enhance?: boolean;
-    boxes?: Box[]; regions?: Region[]; lock_outside?: boolean } };
+    boxes?: Box[]; regions?: Region[] } };
 type ImageSource = { input: File | Preview; url: string; title: string };
 
 const workspace = document.querySelectorAll<HTMLButtonElement>('[data-workspace]');
@@ -61,7 +61,6 @@ boardImage.className = 'layout-underlay';
 boardImage.alt = '';
 const addTextBox = editor.querySelector<HTMLButtonElement>('[data-add-box="text"]')!;
 const addObjectBox = editor.querySelector<HTMLButtonElement>('[data-add-box="object"]')!;
-const lockOutside = el<HTMLInputElement>('edit-lock-outside');
 const savedBoxes: Record<'layout' | 'edit', Box[]> = { layout: [], edit: [] };
 let editBoardSource: string | undefined;
 const status = el('image-status');
@@ -160,12 +159,10 @@ modes.forEach(button => button.addEventListener('click', () => {
   editor.toggleAttribute('data-edit', next === 'edit');
   editor.hidden = editor.disabled = next !== 'layout' && (next !== 'edit' || !editImages.length);
   el('layout-title').textContent = next === 'edit' ? '版式编辑' : '版式框';
-  el('edit-lock-option').hidden = next !== 'edit';
   addTextBox.hidden = underlay.hidden = next === 'edit';
-  lockOutside.disabled = next !== 'edit';
   addObjectBox.textContent = next === 'edit' ? '+ 编辑区域' : '+ 物体框';
   el('layout-hint').textContent = next === 'edit'
-    ? '拖动框定位，拖右下角缩放。填写每个框的改动。勾选锁定框外时，成品只替换框内。'
+    ? '拖动框圈出要改的对象，拖右下角缩放。填写每个框的改动，让模型结合整张原图编辑。'
     : '拖动框移动，拖动右下角缩放。底图只用于对照。';
   if (next === 'edit' || next === 'layout') restoreBoxes(savedBoxes[next]);
   if (isSourceMode(next) || next === 'edit') return;
@@ -407,7 +404,16 @@ function addBox(kind: Box['kind'], saved?: Box) {
   text.placeholder = mode === 'edit' ? '例如：把灯罩玻璃改成琥珀色'
     : kind === 'text' ? '填写要显示的文字' : '描述框内物体';
   text.setAttribute('aria-label', text.placeholder);
-  field.append(title, text);
+  field.append(title);
+  if (mode === 'edit') {
+    const subject = document.createElement('input');
+    subject.dataset.key = 'subject';
+    subject.placeholder = '框内对象（可选），如铜挂灯';
+    subject.ariaLabel = subject.placeholder;
+    subject.value = saved?.subject ?? '';
+    field.append(subject);
+  }
+  field.append(text);
   if (kind === 'text') {
     const caption = document.createElement('input');
     caption.dataset.key = 'caption';
@@ -466,6 +472,7 @@ function boxes(): Box[] {
   return Array.from(layout.querySelectorAll<HTMLFieldSetElement>('.layout-box'), field => ({
     ...bounds(field), kind: field.dataset.kind as Box['kind'],
     text: boxField(field, 'text').value, caption: boxField(field, 'caption')?.value,
+    subject: boxField(field, 'subject')?.value,
   }));
 }
 
@@ -823,7 +830,6 @@ async function reuseImageSettings(full: boolean) {
       if (full) {
         editSteps.value = String(saved.recipe?.steps ?? 16);
         editSeed.value = saved.recipe?.seed == null ? '' : String(saved.recipe.seed);
-        lockOutside.checked = saved.recipe?.lock_outside ?? true;
         restoreBoxes((saved.recipe?.regions ?? []).map(region => ({ ...region, kind: 'object' })));
         message(status, '已恢复编辑设置。请核对原图和参考图。');
       }
@@ -883,9 +889,8 @@ form.addEventListener('submit', async event => {
       if (!editImages.length) throw new Error('请添加原图。');
       const references = await Promise.all(editImages.map(async ({ input }) => input instanceof File
         ? { source: await encodeImage(input) } : { sourceId: input.id }));
-      const regions = boxes().map(({ x, y, w, h, text }) => ({ x, y, w, h, text }));
-      data = { mode, prompt: editPrompt.value, steps: editSteps.valueAsNumber, references,
-        regions, lock_outside: lockOutside.checked };
+      const regions = boxes().map(({ x, y, w, h, text, subject }) => ({ x, y, w, h, text, subject }));
+      data = { mode, prompt: editPrompt.value, steps: editSteps.valueAsNumber, references, regions };
     } else if (processing) {
       if (!sourceImage) throw new Error('请选择一张原图。');
       const { input, title } = sourceImage;

@@ -189,13 +189,12 @@ def workflow(prompt, width, height, seed, *, negative_prompt=None, steps=None, s
 
 
 def edit(data, report):
-    from PIL import Image, ImageChops, ImageDraw, ImageOps
+    from PIL import Image, ImageOps
     from tempfile import TemporaryDirectory
 
     prompt = data.get("prompt", "")
     regions = data.get("regions", [])
-    lock_outside = data.get("lock_outside", True)
-    if not isinstance(prompt, str) or not isinstance(regions, list) or not isinstance(lock_outside, bool):
+    if not isinstance(prompt, str) or not isinstance(regions, list):
         raise ValueError("编辑指令或区域设置格式有误。")
     prompt = prompt.strip()
     if not prompt and not regions:
@@ -215,14 +214,19 @@ def edit(data, report):
             text = region.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise ValueError(f"请填写编辑区域 {index} 的改动。")
+            subject = region.get("subject", "")
+            if not isinstance(subject, str):
+                raise ValueError(f"编辑区域 {index} 的对象名称格式有误。")
             text = text.strip()
             obj_id = f"obj_{index}"
+            target = f"{subject.strip()} <{obj_id}>" if subject.strip() else f"<{obj_id}>"
             # Same normalized YXYX box table as the bundled Flux3LayoutPrompt node.
-            rows.append({"id": obj_id, "bbox": [10 * y, 10 * x, 10 * (y + h), 10 * (x + w)], "desc": text})
-            instructions.append(f"In <{obj_id}>, {text}")
+            rows.append({"id": obj_id, "bbox": [10 * y, 10 * x, 10 * (y + h), 10 * (x + w)],
+                         "desc": subject.strip() or text})
+            instructions.append(f"For {target}: {text}")
         edit_prompt = " ".join(part for part in ("Edit <ref_image_0>.", prompt, *instructions) if part)
-        if lock_outside:
-            edit_prompt += " Keep everything outside the specified regions unchanged."
+        edit_prompt += (" Match the source framing and keep the composition, scale, background, and details "
+                        "that the instructions do not change. Integrate each edit into the original scene.")
         edit_prompt += " " + json.dumps(rows, ensure_ascii=False)
     sources = data.get("references", [])
     if not 1 <= len(sources) <= 4:
@@ -253,40 +257,15 @@ def edit(data, report):
             names.append(path.relative_to(inputs).as_posix())
             if index == 0:
                 width, height = size
-                base = image
         start(report, FLUX_MODELS, ROOT.parent / "Models/Flux-3-Image-klein", family="flux3")
         graph, preview = workflow(edit_prompt, width, height, seed, steps=steps, negative_prompt="", references=names)
         result = run_workflow(graph, preview, report, "正在编辑图像…")
         rendered = RUNTIME / "temp" / result["images"][0]["filename"]
-        if regions and lock_outside:
-            mask = Image.new("L", base.size)
-            for region in regions:
-                x, y, w, h = (region[key] for key in ("x", "y", "w", "h"))
-                left, top, right, bottom = (round(x * width / 100), round(y * height / 100),
-                                            round((x + w) * width / 100), round((y + h) * height / 100))
-                if left == right or top == bottom:
-                    continue
-                size = right - left, bottom - top
-                feather = min(12, round(min(size) * 0.04))
-                region_mask = Image.new("L", size, 255)
-                draw = ImageDraw.Draw(region_mask)
-                edges = (-feather if left == 0 else 0, -feather if top == 0 else 0,
-                         size[0] - 1 + (feather if right == width else 0),
-                         size[1] - 1 + (feather if bottom == height else 0))
-                for inset in range(feather):
-                    draw.rectangle((edges[0] + inset, edges[1] + inset, edges[2] - inset, edges[3] - inset),
-                                   outline=round(255 * inset / feather))
-                area = (left, top, right, bottom)
-                mask.paste(ImageChops.lighter(mask.crop(area), region_mask), area)
-            with Image.open(rendered) as image:
-                Image.composite(image.convert("RGB"), base, mask).save(out)
-            rendered.unlink()
-        else:
-            rendered.rename(out)
+        rendered.rename(out)
     return {"path": str(out), "width": width, "height": height, "seed": seed, "model": "flux3",
             "prompts": {"positive": prompt, "negative": "", "mode": "edit"},
             "recipe": {"width": width, "height": height, "seed": seed, "steps": steps,
-                       "regions": regions, "lock_outside": lock_outside}}
+                       "regions": regions}}
 
 
 def run_workflow(graph, output, report, stage, timeout=1200):

@@ -67,7 +67,7 @@
   },
   {
     "name": "edit_image",
-    "description": "Edit a source image with FLUX.3 Klein distilled. The first reference is the image to edit. Prompt tags <ref_image_0> through <ref_image_3> refer to inputs in order. Supply a prompt, per-region instructions, or both. With regions, lock_outside defaults to true and preserves the normalized source pixels outside every box. Output size follows the first image, capped near 1 MP.",
+    "description": "Edit a source image with FLUX.3 Klein distilled. The first reference is the image to edit. Prompt tags <ref_image_0> through <ref_image_3> refer to inputs in order. Supply a prompt, per-region instructions, or both. Regions guide an end-to-end edit. The model returns a complete image and can change pixels outside the boxes. Output size follows the first image, capped near 1 MP.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -104,11 +104,11 @@
               "y": { "type": "integer", "minimum": 0, "maximum": 99 },
               "w": { "type": "integer", "minimum": 1, "maximum": 100 },
               "h": { "type": "integer", "minimum": 1, "maximum": 100 },
-              "text": { "type": "string", "minLength": 1, "description": "What to change within this region." }
+              "text": { "type": "string", "minLength": 1, "description": "What to change in this region." },
+              "subject": { "type": "string", "description": "Optional name or brief visual description of the original object in this box." }
             }
           }
         },
-        "lock_outside": { "type": "boolean", "default": true },
         "steps": { "type": "integer", "minimum": 1, "maximum": 100, "default": 16 },
         "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
         "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 1 }
