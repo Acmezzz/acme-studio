@@ -8,7 +8,7 @@ from image_engine import ROOT, RUNTIME, run_workflow, start
 
 MODELS = {
     "sa3": ("Stable-Audio-3-medium", "model.safetensors", "t5gemma_b_b_ul2_encoder_only.safetensors"),
-    "yue2": ("Yue2", "yue2_3b_int8_convrot.safetensors"),
+    "yue2": ("Yue2", "yue2_3b_bf16_local.safetensors"),
 }
 
 

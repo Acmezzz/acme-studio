@@ -87,7 +87,7 @@ CLI 在标准输出返回 JSON。`generate` 返回路径、种子和基础指标
 
 ## 环境与构建
 
-图像编辑和 BGM 使用同一个本地推理运行时。新增模型目录为 `Models/Flux-3-Image-klein`、`Models/Yue2` 和 `Models/Stable-Audio-3-medium`，文件名见 `src/image_engine.py` 和 `src/music_engine.py`。切换模型时会释放前一个模型，关闭工作室或点击「释放显存」也会释放。
+图像编辑和 BGM 使用同一个本地推理运行时。新增模型目录为 `Models/Flux-3-Image-klein`、`Models/Yue2` 和 `Models/Stable-Audio-3-medium`，文件名见 `src/image_engine.py` 和 `src/music_engine.py`。YuE2 使用 `Models/Yue2/yue2_3b_bf16_local.safetensors`，其中包含 BF16 生成权重、分词器和音频解码器。切换模型时会释放前一个模型，关闭工作室或点击「释放显存」也会释放。
 
 准备 Windows WebView2、Node.js、Rust MSVC 工具链和 Visual Studio C++ Build Tools。用已有 CUDA PyTorch / TorchAudio 的 Python 运行 `src\setup.cmd "C:\path\to\python.exe"`，再运行 `src\build.ps1` 生成桌面 EXE 和音效 CLI。
 
